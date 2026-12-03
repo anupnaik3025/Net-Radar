@@ -1,0 +1,114 @@
+"""Schemas for spatial area summaries, operator comparisons, and nearby results."""
+
+from datetime import datetime
+import uuid
+
+from pydantic import BaseModel, Field
+
+from app.schemas.common import (
+    ConfidenceCategoryEnum,
+    OperatorEnum,
+    PerformanceCategoryEnum,
+)
+
+
+class AreaBounds(BaseModel):
+    min_lat: float
+    min_lon: float
+    max_lat: float
+    max_lon: float
+
+
+class AreaSummaryOut(BaseModel):
+    area_id: uuid.UUID
+    area_key: str
+    display_name: str | None = None
+    grid_precision_m: int
+    centroid_lat: float
+    centroid_lon: float
+    bounds: AreaBounds
+    geojson: dict
+    operator_filter: str
+    network_scope: str
+    measurement_count: int
+    median_download_mbps: float | None = None
+    median_upload_mbps: float | None = None
+    median_ping_ms: float | None = None
+    median_jitter_ms: float | None = None
+    performance_category: PerformanceCategoryEnum
+    confidence_category: ConfidenceCategoryEnum
+    confidence_reasons: list[str] = Field(default_factory=list)
+    last_measured_at: datetime | None = None
+    date_window_start: datetime | None = None
+    date_window_end: datetime | None = None
+    source_badge: str = "measured"
+    metrics_suppressed_for_low_sample: bool = False
+    is_consistently_weak: bool = False
+
+
+class AreaListResponse(BaseModel):
+    items: list[AreaSummaryOut]
+    total: int
+    min_samples_threshold: int
+    weak_samples_threshold: int
+    methodology_note: str
+
+
+class OperatorComparisonEntry(BaseModel):
+    operator: OperatorEnum
+    status: str  # available | insufficient_data
+    measurement_count: int
+    median_download_mbps: float | None = None
+    median_upload_mbps: float | None = None
+    median_ping_ms: float | None = None
+    median_jitter_ms: float | None = None
+    network_distribution: dict[str, int] = Field(default_factory=dict)
+    performance_category: PerformanceCategoryEnum
+    confidence_category: ConfidenceCategoryEnum
+    last_measured_at: datetime | None = None
+    freshness_label: str
+
+
+class AreaDetailResponse(BaseModel):
+    area: AreaSummaryOut
+    operators: list[OperatorComparisonEntry]
+    recent_reports_count: int
+    methodology_disclaimer: str
+
+
+class AreaOperatorsResponse(BaseModel):
+    area_id: uuid.UUID
+    area_key: str
+    display_name: str | None = None
+    date_window_start: datetime | None = None
+    date_window_end: datetime | None = None
+    operators: list[OperatorComparisonEntry]
+    methodology_disclaimer: str
+
+
+class NearbyAreaResult(BaseModel):
+    area_id: uuid.UUID
+    area_key: str
+    display_name: str | None = None
+    distance_km: float
+    centroid_lat: float
+    centroid_lon: float
+    operator: OperatorEnum
+    measurement_count: int
+    median_download_mbps: float
+    median_upload_mbps: float | None = None
+    median_ping_ms: float | None = None
+    performance_category: PerformanceCategoryEnum
+    confidence_category: ConfidenceCategoryEnum
+    last_measured_at: datetime
+    source_badge: str = "measured"
+
+
+class NearbyResponse(BaseModel):
+    query_lat: float
+    query_lon: float
+    radius_km: float
+    operator_filter: str | None = None
+    insufficient_nearby_data: bool
+    message: str
+    results: list[NearbyAreaResult]

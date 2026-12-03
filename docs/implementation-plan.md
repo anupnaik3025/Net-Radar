@@ -1,22 +1,18 @@
 # NetRadar Implementation Plan & Environment Audit
 
-> **Current Phase:** Phase 1 — Requirements and Project Setup (Complete for Review)
+> **Current Progress:** Phases 1–6 (Setup, Backend API + DB + Migrations, Web UI, MapLibre Grid Explorer, Authorized Speed Test, Operator Comparison & Nearby Discovery, CI) implemented and verified locally. Phases 7–12 remain next.
 
 ---
 
-## 1. Workspace & Toolchain Audit (Observed Baseline)
+## 1. Local Toolchain Status
 
-During Phase 1 inspection of the current Windows environment (`c:\Users\hp\Pictures`), the following runtime availability was observed:
-
-| Tool / Runtime | Observed Status | Required For | Next Setup Action |
-| :--- | :--- | :--- | :--- |
-| `git` | Installed (`2.56.0.windows.4`) | Source control (Phases 1–12) | Ready |
-| `python` (`>=3.11`) | Missing / Windows Store stub inaccessible | Backend (Phase 2+) & ML (Phase 10) | Install Python 3.12+ from python.org or `winget` |
-| `node` & `npm` | Not found on `PATH` | Web frontend (Phase 3+) | Install Node.js LTS (v22/v24) |
-| `docker` | Not found on `PATH` | PostgreSQL + PostGIS local container (Phase 2+) | Install Docker Desktop or native PostgreSQL 17 + PostGIS 3.6 |
-| `java` / `gradle` / `adb` | Not found on `PATH` | Android app (Phase 7–8) | Install Android Studio + JDK 17/21 + Android SDK |
-
-> **Blocker Note:** Phase 1 (documentation, repository skeleton, environment configuration, and Git initialization) completes with zero external runtime blockers. **Before starting Phase 2**, Python 3.11+ and PostgreSQL + PostGIS (via Docker Desktop or local installer) must be installed and verified.
+| Tool / Runtime | Status | Used For |
+| :--- | :--- | :--- |
+| `git` (`2.56.0`) | Installed | Source control & GitHub sync |
+| `python` (`3.12.10`) | Installed | Backend API, Alembic, `pytest` |
+| `node` (`v26.14.0`) / `npm` | Installed | Web Vite build, TypeScript, Vitest |
+| `docker` / PostgreSQL | Optional locally | PostgreSQL 17 + PostGIS 3.6 (`sqlite_fallback` active locally; CI runs full PostGIS) |
+| Android Studio / JDK / SDK | Not installed | Planned for Phases 7–8 native Android implementation |
 
 ---
 

@@ -26,5 +26,5 @@ Detailed technical design is documented in:
 - [Privacy & Data Methodology](./privacy-and-data-methodology.md)
 
 ## 5. Implementation Progress & Verification *(Populated Incrementally)*
-- **Phase 1 (Current):** Repository structure, environment configuration, spatial schema design, REST contract, and governance rules completed.
-- **Phases 2–12:** Pending sequential implementation and verification. *(No unimplemented features or unrun tests are claimed.)*
+- **Phases 1–6 (Completed):** Repository skeleton, architecture/DB/API/privacy docs, FastAPI backend (`10` passing `pytest` tests, Alembic `0001_initial_schema` migration, SQLite local fallback + PostGIS primary support), and React/TypeScript/MapLibre/Recharts/IndexedDB web application (`typecheck`, Vitest, and Vite production build verified).
+- **Phases 7–12 (Planned Next):** Native Android Kotlin/Compose/Room app, offline PMTiles map bundles, expanded historical reporting, gated ML baseline, full security/QA checklist, and portfolio release artifacts.

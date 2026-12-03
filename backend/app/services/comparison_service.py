@@ -1,0 +1,409 @@
+"""Operator comparison, area details, nearby search, reports, and analytics services."""
+
+from collections import Counter, defaultdict
+from datetime import datetime
+import statistics
+
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings, get_settings
+from app.core.spatial import haversine_km, point_wkt, quantize_to_cell
+from app.models.entities import Area, IssueReport, Measurement
+from app.repositories.area_repo import AreaRepository
+from app.repositories.measurement_repo import MeasurementRepository
+from app.repositories.report_repo import ReportRepository
+from app.schemas.area import (
+    AreaDetailResponse,
+    AreaOperatorsResponse,
+    NearbyAreaResult,
+    NearbyResponse,
+    OperatorComparisonEntry,
+)
+from app.schemas.common import (
+    PRIMARY_INDIA_OPERATORS,
+    ConfidenceCategoryEnum,
+    OperatorEnum,
+    PerformanceCategoryEnum,
+)
+from app.schemas.report import IssueReportCreate, IssueReportListResponse, IssueReportOut
+from app.schemas.sync import AnalyticsHistoryResponse, HistoryBucket
+from app.services.aggregation_service import summarize_area_measurements
+from app.services.classification import (
+    classify_performance,
+    compute_confidence,
+    format_freshness_label,
+)
+
+
+def _median_or_none(values: list[float]) -> float | None:
+    if not values:
+        return None
+    return round(float(statistics.median(values)), 3)
+
+
+def build_operator_comparisons(
+    measurements: list[Measurement],
+    settings: Settings,
+) -> list[OperatorComparisonEntry]:
+    """Compare Jio, Airtel, Vi, and BSNL strictly from eligible observations."""
+    by_op: dict[str, list[Measurement]] = defaultdict(list)
+    for item in measurements:
+        by_op[item.operator].append(item)
+
+    entries: list[OperatorComparisonEntry] = []
+    for op in PRIMARY_INDIA_OPERATORS:
+        op_items = by_op.get(op.value, [])
+        count = len(op_items)
+        net_dist = dict(Counter(item.network_type for item in op_items))
+
+        if count < settings.min_samples_for_area_display:
+            entries.append(
+                OperatorComparisonEntry(
+                    operator=op,
+                    status="insufficient_data",
+                    measurement_count=count,
+                    network_distribution=net_dist,
+                    performance_category=PerformanceCategoryEnum.INSUFFICIENT_DATA,
+                    confidence_category=ConfidenceCategoryEnum.INSUFFICIENT,
+                    last_measured_at=max((m.measured_at for m in op_items), default=None),
+                    freshness_label=format_freshness_label(
+                        max((m.measured_at for m in op_items), default=None)
+                    ),
+                )
+            )
+            continue
+
+        med_dl = _median_or_none([float(m.download_mbps) for m in op_items if m.download_mbps is not None])
+        med_ul = _median_or_none([float(m.upload_mbps) for m in op_items if m.upload_mbps is not None])
+        med_ping = _median_or_none([float(m.ping_ms) for m in op_items if m.ping_ms is not None])
+        med_jitter = _median_or_none([float(m.jitter_ms) for m in op_items if m.jitter_ms is not None])
+
+        perf_cat, _, _ = classify_performance(
+            sample_count=count,
+            median_download_mbps=med_dl,
+            median_ping_ms=med_ping,
+            settings=settings,
+        )
+        conf_cat, _ = compute_confidence(op_items, settings)
+        last_ts = max(m.measured_at for m in op_items)
+
+        entries.append(
+            OperatorComparisonEntry(
+                operator=op,
+                status="available",
+                measurement_count=count,
+                median_download_mbps=med_dl,
+                median_upload_mbps=med_ul,
+                median_ping_ms=med_ping,
+                median_jitter_ms=med_jitter,
+                network_distribution=net_dist,
+                performance_category=perf_cat,
+                confidence_category=conf_cat,
+                last_measured_at=last_ts,
+                freshness_label=format_freshness_label(last_ts),
+            )
+        )
+    return entries
+
+
+def get_area_detail(
+    db: Session,
+    area: Area,
+    *,
+    start_date: datetime | None = None,
+    end_date: datetime | None = None,
+    settings: Settings | None = None,
+) -> AreaDetailResponse:
+    cfg = settings or get_settings()
+    eligible = MeasurementRepository.list_eligible_measurements(
+        db,
+        area_keys=[area.area_key],
+        start_date=start_date,
+        end_date=end_date,
+    )
+    summary = summarize_area_measurements(
+        area=area,
+        measurements=eligible,
+        operator_filter="ALL",
+        network_scope="ALL",
+        settings=cfg,
+    )
+    comparisons = build_operator_comparisons(eligible, cfg)
+    reports_count = ReportRepository.count_for_area(db, area.area_key)
+    return AreaDetailResponse(
+        area=summary,
+        operators=comparisons,
+        recent_reports_count=reports_count,
+        methodology_disclaimer=(
+            "Comparisons use median values across voluntary measurements in this spatial cell. "
+            "Operators without enough valid samples show 'Insufficient data' rather than assumed poor performance."
+        ),
+    )
+
+
+def get_area_operators(
+    db: Session,
+    area: Area,
+    *,
+    start_date: datetime | None = None,
+    end_date: datetime | None = None,
+    settings: Settings | None = None,
+) -> AreaOperatorsResponse:
+    cfg = settings or get_settings()
+    eligible = MeasurementRepository.list_eligible_measurements(
+        db,
+        area_keys=[area.area_key],
+        start_date=start_date,
+        end_date=end_date,
+    )
+    comparisons = build_operator_comparisons(eligible, cfg)
+    timestamps = [m.measured_at for m in eligible]
+    return AreaOperatorsResponse(
+        area_id=area.id,
+        area_key=area.area_key,
+        display_name=area.display_name,
+        date_window_start=min(timestamps) if timestamps else start_date,
+        date_window_end=max(timestamps) if timestamps else end_date,
+        operators=comparisons,
+        methodology_disclaimer=(
+            "A single device measures only its active SIM network; multi-operator comparisons combine "
+            "crowd observations from devices using Jio, Airtel, Vi, and BSNL."
+        ),
+    )
+
+
+def find_nearby_better_networks(
+    db: Session,
+    *,
+    lat: float,
+    lon: float,
+    radius_km: float,
+    operator: str | None = None,
+    settings: Settings | None = None,
+) -> NearbyResponse:
+    """Find nearby measured areas with sufficient valid samples, ranked by median download & proximity."""
+    cfg = settings or get_settings()
+    areas = AreaRepository.list_areas(db, limit=1000)
+    candidate_areas: list[tuple[Area, float]] = []
+    for area in areas:
+        dist = haversine_km(lat, lon, float(area.centroid_lat), float(area.centroid_lon))
+        if dist <= radius_km:
+            candidate_areas.append((area, dist))
+
+    if not candidate_areas:
+        return NearbyResponse(
+            query_lat=lat,
+            query_lon=lon,
+            radius_km=radius_km,
+            operator_filter=operator,
+            insufficient_nearby_data=True,
+            message=f"No measured grid cells found within {radius_km:.1f} km.",
+            results=[],
+        )
+
+    area_map = {area.area_key: (area, dist) for area, dist in candidate_areas}
+    eligible = MeasurementRepository.list_eligible_measurements(
+        db,
+        area_keys=list(area_map.keys()),
+        operator=operator,
+    )
+
+    by_area_op: dict[tuple[str, str], list[Measurement]] = defaultdict(list)
+    for m in eligible:
+        if m.area_key:
+            by_area_op[(m.area_key, m.operator)].append(m)
+
+    results: list[NearbyAreaResult] = []
+    for (area_key, op_name), items in by_area_op.items():
+        if len(items) < cfg.min_samples_for_area_display:
+            continue
+        med_dl = _median_or_none([float(m.download_mbps) for m in items if m.download_mbps is not None])
+        if med_dl is None:
+            continue
+        med_ul = _median_or_none([float(m.upload_mbps) for m in items if m.upload_mbps is not None])
+        med_ping = _median_or_none([float(m.ping_ms) for m in items if m.ping_ms is not None])
+
+        perf_cat, _, _ = classify_performance(
+            sample_count=len(items),
+            median_download_mbps=med_dl,
+            median_ping_ms=med_ping,
+            settings=cfg,
+        )
+        conf_cat, _ = compute_confidence(items, cfg)
+        area, dist = area_map[area_key]
+        results.append(
+            NearbyAreaResult(
+                area_id=area.id,
+                area_key=area.area_key,
+                display_name=area.display_name,
+                distance_km=round(dist, 2),
+                centroid_lat=float(area.centroid_lat),
+                centroid_lon=float(area.centroid_lon),
+                operator=OperatorEnum(op_name),
+                measurement_count=len(items),
+                median_download_mbps=med_dl,
+                median_upload_mbps=med_ul,
+                median_ping_ms=med_ping,
+                performance_category=perf_cat,
+                confidence_category=conf_cat,
+                last_measured_at=max(m.measured_at for m in items),
+            )
+        )
+
+    results.sort(key=lambda r: (-r.median_download_mbps, r.distance_km))
+    insufficient = len(results) == 0
+    return NearbyResponse(
+        query_lat=lat,
+        query_lon=lon,
+        radius_km=radius_km,
+        operator_filter=operator,
+        insufficient_nearby_data=insufficient,
+        message=(
+            f"Found {len(results)} operator-area option(s) within {radius_km:.1f} km."
+            if not insufficient
+            else f"Insufficient measured observations within {radius_km:.1f} km to recommend a network."
+        ),
+        results=results,
+    )
+
+
+def submit_issue_report(
+    db: Session,
+    payload: IssueReportCreate,
+    settings: Settings | None = None,
+) -> IssueReportOut:
+    """Persist user issue report snapped to approximate cell centroid for privacy."""
+    cfg = settings or get_settings()
+    cell = quantize_to_cell(
+        payload.latitude,
+        payload.longitude,
+        precision_m=cfg.aggregation_cell_precision_meters,
+    )
+    AreaRepository.get_or_create(db, cell)
+    report = IssueReport(
+        operator=payload.operator.value,
+        area_key=cell.area_key,
+        approx_latitude=cell.centroid_lat,
+        approx_longitude=cell.centroid_lon,
+        approximate_location=point_wkt(cell.centroid_lat, cell.centroid_lon),
+        category=payload.category.value,
+        description=payload.description,
+    )
+    saved = ReportRepository.add(db, report)
+    db.commit()
+    db.refresh(saved)
+    return IssueReportOut(
+        id=saved.id,
+        operator=OperatorEnum(saved.operator),
+        area_key=saved.area_key,
+        approx_latitude=float(saved.approx_latitude) if saved.approx_latitude is not None else None,
+        approx_longitude=float(saved.approx_longitude) if saved.approx_longitude is not None else None,
+        category=saved.category,  # type: ignore[arg-type]
+        description=saved.description,
+        created_at=saved.created_at,
+        status=saved.status,
+    )
+
+
+def list_issue_reports(
+    db: Session,
+    *,
+    operator: str | None = None,
+    area_key: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> IssueReportListResponse:
+    items, total = ReportRepository.list_filtered(
+        db,
+        operator=operator,
+        area_key=area_key,
+        limit=limit,
+        offset=offset,
+    )
+    return IssueReportListResponse(
+        items=[
+            IssueReportOut(
+                id=row.id,
+                operator=OperatorEnum(row.operator),
+                area_key=row.area_key,
+                approx_latitude=float(row.approx_latitude) if row.approx_latitude is not None else None,
+                approx_longitude=float(row.approx_longitude) if row.approx_longitude is not None else None,
+                category=row.category,  # type: ignore[arg-type]
+                description=row.description,
+                created_at=row.created_at,
+                status=row.status,
+            )
+            for row in items
+        ],
+        total=total,
+    )
+
+
+def build_analytics_history(
+    db: Session,
+    *,
+    operator: str | None = None,
+    network_type: str | None = None,
+    area_key: str | None = None,
+    start_date: datetime | None = None,
+    end_date: datetime | None = None,
+) -> AnalyticsHistoryResponse:
+    """Summarize historical daily medians from eligible real measurements."""
+    eligible = MeasurementRepository.list_eligible_measurements(
+        db,
+        area_keys=[area_key] if area_key else None,
+        operator=operator,
+        network_type=network_type,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    if not eligible:
+        return AnalyticsHistoryResponse(
+            date_window_start=start_date,
+            date_window_end=end_date,
+            total_valid_measurements=0,
+            operator_counts={},
+            network_type_distribution={},
+            series=[],
+            methodology_note="No eligible completed measurements match the selected filters.",
+        )
+
+    op_counts = dict(Counter(m.operator for m in eligible))
+    net_dist = dict(Counter(m.network_type for m in eligible))
+    grouped: dict[tuple[str, str], list[Measurement]] = defaultdict(list)
+    for m in eligible:
+        day_str = m.measured_at.date().isoformat()
+        grouped[(day_str, m.operator)].append(m)
+
+    series: list[HistoryBucket] = []
+    for (day_str, op_name), items in sorted(grouped.items()):
+        series.append(
+            HistoryBucket(
+                bucket_date=day_str,
+                operator=op_name,
+                sample_count=len(items),
+                median_download_mbps=_median_or_none(
+                    [float(m.download_mbps) for m in items if m.download_mbps is not None]
+                ),
+                median_upload_mbps=_median_or_none(
+                    [float(m.upload_mbps) for m in items if m.upload_mbps is not None]
+                ),
+                median_ping_ms=_median_or_none(
+                    [float(m.ping_ms) for m in items if m.ping_ms is not None]
+                ),
+                median_jitter_ms=_median_or_none(
+                    [float(m.jitter_ms) for m in items if m.jitter_ms is not None]
+                ),
+            )
+        )
+
+    timestamps = [m.measured_at for m in eligible]
+    return AnalyticsHistoryResponse(
+        date_window_start=min(timestamps),
+        date_window_end=max(timestamps),
+        total_valid_measurements=len(eligible),
+        operator_counts=op_counts,
+        network_type_distribution=net_dist,
+        series=series,
+        methodology_note="Daily medians computed from completed, non-outlier, non-synthetic measurements.",
+    )
