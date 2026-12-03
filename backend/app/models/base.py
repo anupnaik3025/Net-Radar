@@ -14,22 +14,38 @@ class Base(DeclarativeBase):
 
 
 class SpatialGeometry(TypeDecorator):
-    """Stores PostGIS GEOMETRY(..., 4326) on PostgreSQL and WKT text on SQLite fallback."""
+    """Store PostGIS geometry on PostgreSQL and WKT text in the SQLite fallback.
 
-    impl = Text
+    GeoAlchemy2's DDL hooks inspect column.type.spatial_index directly, as
+    well as calling load_dialect_impl. The decorator therefore needs a
+    GeoAlchemy Geometry base implementation; using Text here hides the
+    spatial metadata from those hooks and breaks PostgreSQL table creation.
+    """
+
+    impl = Geometry
     cache_ok = True
 
     def __init__(self, geometry_type: str = "POINT", srid: int = 4326) -> None:
-        super().__init__()
         self.geometry_type = geometry_type
         self.srid = srid
+        # Keep GeoAlchemy2 spatial metadata on impl_instance for its DDL hooks.
+        super().__init__(
+            geometry_type=geometry_type,
+            srid=srid,
+            spatial_index=True,
+        )
 
     def load_dialect_impl(self, dialect: Dialect | None) -> Any:
         if dialect is not None and dialect.name == "postgresql":
             return dialect.type_descriptor(
-                Geometry(geometry_type=self.geometry_type, srid=self.srid, spatial_index=True)
+                Geometry(
+                    geometry_type=self.geometry_type,
+                    srid=self.srid,
+                    spatial_index=True,
+                )
             )
-        return dialect.type_descriptor(Text()) if dialect is not None else Text()
+        text_type = Text()
+        return dialect.type_descriptor(text_type) if dialect is not None else text_type
 
     def process_bind_param(self, value: Any, dialect: Dialect) -> Any:
         if value is None:
