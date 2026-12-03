@@ -20,23 +20,23 @@ class SpatialGeometry(TypeDecorator):
     cache_ok = True
 
     def __init__(self, geometry_type: str = "POINT", srid: int = 4326) -> None:
-        super().__init__()
+        super().__init__(Text())
         self.geometry_type = geometry_type
         self.srid = srid
 
-    def load_dialect_impl(self, dialect: Dialect) -> Any:
-        if dialect.name == "postgresql":
+    def load_dialect_impl(self, dialect: Dialect | None) -> Any:
+        if dialect is not None and dialect.name == "postgresql":
             return dialect.type_descriptor(
                 Geometry(geometry_type=self.geometry_type, srid=self.srid, spatial_index=True)
             )
-        return dialect.type_descriptor(Text())
+        return Text()
 
     def process_bind_param(self, value: Any, dialect: Dialect) -> Any:
         if value is None:
             return None
         if isinstance(value, WKTElement):
-            return value if dialect.name == "postgresql" else value.desc
-        if dialect.name == "postgresql" and isinstance(value, str):
+            return value if dialect is not None and dialect.name == "postgresql" else value.desc
+        if dialect is not None and dialect.name == "postgresql" and isinstance(value, str):
             return WKTElement(value, srid=self.srid)
         return str(value)
 
