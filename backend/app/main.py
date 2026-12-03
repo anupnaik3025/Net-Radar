@@ -4,13 +4,14 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 import time
 import uuid
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.v1 import api_v1_router
 from app.core.config import Settings, get_settings
@@ -19,6 +20,7 @@ from app.core.logging import configure_logging, request_id_ctx
 from app.schemas.common import ErrorBody, ErrorDetail, ErrorEnvelope
 
 logger = logging.getLogger(__name__)
+WEB_DIST_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
 
 
 class InMemoryRateLimiter:
@@ -41,7 +43,7 @@ class InMemoryRateLimiter:
 
 
 def create_app(custom_settings: Settings | None = None) -> FastAPI:
-    """Create and configure the NetRadar FastAPI application."""
+    """Create and configure the NetRadar application and its API/frontend routes."""
     settings = custom_settings or get_settings()
     configure_logging(settings.log_level)
     rate_limiter = InMemoryRateLimiter(settings.rate_limit_requests_per_minute)
@@ -78,7 +80,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         token = request_id_ctx.set(req_id)
         try:
             client_ip = request.client.host if request.client else "unknown"
-            # Exempt speedtest chunk transfers from strict per-request cap where appropriate
+            # Exempt speedtest chunk transfers from strict per-request cap where appropriate.
             if not request.url.path.startswith("/api/v1/speedtest"):
                 if not rate_limiter.allow(client_ip):
                     body = ErrorEnvelope(
@@ -147,7 +149,28 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             content=envelope.model_dump(),
         )
 
+    # Register API routes before the frontend fallback so /api and /docs remain API endpoints.
     app.include_router(api_v1_router)
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_frontend(full_path: str) -> FileResponse:
+        """Serve built Vite assets and let React Router handle client-side routes."""
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found")
+
+        requested_file = (WEB_DIST_DIR / full_path).resolve()
+        if requested_file.is_relative_to(WEB_DIST_DIR) and requested_file.is_file():
+            return FileResponse(requested_file)
+
+        index_file = WEB_DIST_DIR / "index.html"
+        if index_file.is_file():
+            return FileResponse(index_file)
+
+        raise HTTPException(
+            status_code=404,
+            detail="Frontend build not found. Run run.bat from the project folder first.",
+        )
+
     return app
 
 
