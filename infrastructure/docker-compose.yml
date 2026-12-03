@@ -1,0 +1,25 @@
+# NetRadar Local Infrastructure Skeleton (Phase 1)
+# Full service wiring (backend/web build contexts, healthcheck dependencies, migrations)
+# will be completed during Phase 2 and Phase 3.
+
+services:
+  db:
+    image: postgis/postgis:17-3.6
+    container_name: netradar-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-netradar}
+      POSTGRES_USER: ${POSTGRES_USER:-netradar_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - netradar_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-netradar_dev} -d ${POSTGRES_DB:-netradar}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  netradar_pgdata:

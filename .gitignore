@@ -1,0 +1,52 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python / Backend / ML
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node / Web
+web/node_modules/
+web/dist/
+web/.vite/
+*.local
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+android/.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Database & Local Volumes
+postgres_data/
+*.sqlite
+*.db
+
+# ML Datasets & Artifacts (keep raw data out of source control)
+ml/data/*
+!ml/data/.gitkeep
+ml/notebooks/.ipynb_checkpoints/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,8 @@
+# NetRadar Machine Learning Dependencies (Phase 10 Baseline)
+# ML modeling is deferred until sufficient real, representative data is collected.
+# Do NOT train or evaluate on fabricated measurements.
+
+pandas>=3.1.0,<3.2.0
+numpy>=2.5.0,<2.6.0
+scikit-learn>=1.9.0,<1.10.0
+matplotlib>=3.9.0
