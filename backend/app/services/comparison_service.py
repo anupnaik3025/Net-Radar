@@ -14,6 +14,7 @@ from app.repositories.measurement_repo import MeasurementRepository
 from app.repositories.report_repo import ReportRepository
 from app.schemas.area import (
     AreaDetailResponse,
+    AreaLookupResponse,
     AreaOperatorsResponse,
     NearbyAreaResult,
     NearbyResponse,
@@ -27,9 +28,10 @@ from app.schemas.common import (
 )
 from app.schemas.report import IssueReportCreate, IssueReportListResponse, IssueReportOut
 from app.schemas.sync import AnalyticsHistoryResponse, HistoryBucket
-from app.services.aggregation_service import summarize_area_measurements
+from app.services.aggregation_service import resolve_source_badge, summarize_area_measurements
 from app.services.classification import (
     classify_performance,
+    classify_signal_strength,
     compute_confidence,
     format_freshness_label,
 )
@@ -62,6 +64,7 @@ def build_operator_comparisons(
                     operator=op,
                     status="insufficient_data",
                     measurement_count=count,
+                    source_badge=resolve_source_badge(op_items),
                     network_distribution=net_dist,
                     performance_category=PerformanceCategoryEnum.INSUFFICIENT_DATA,
                     confidence_category=ConfidenceCategoryEnum.INSUFFICIENT,
@@ -77,6 +80,7 @@ def build_operator_comparisons(
         med_ul = _median_or_none([float(m.upload_mbps) for m in op_items if m.upload_mbps is not None])
         med_ping = _median_or_none([float(m.ping_ms) for m in op_items if m.ping_ms is not None])
         med_jitter = _median_or_none([float(m.jitter_ms) for m in op_items if m.jitter_ms is not None])
+        med_signal = _median_or_none([float(m.signal_value) for m in op_items if m.signal_value is not None])
 
         perf_cat, _, _ = classify_performance(
             sample_count=count,
@@ -96,6 +100,9 @@ def build_operator_comparisons(
                 median_upload_mbps=med_ul,
                 median_ping_ms=med_ping,
                 median_jitter_ms=med_jitter,
+                median_signal_dbm=med_signal,
+                signal_quality=classify_signal_strength(med_signal),
+                source_badge=resolve_source_badge(op_items),
                 network_distribution=net_dist,
                 performance_category=perf_cat,
                 confidence_category=conf_cat,
@@ -222,6 +229,7 @@ def find_nearby_better_networks(
             continue
         med_ul = _median_or_none([float(m.upload_mbps) for m in items if m.upload_mbps is not None])
         med_ping = _median_or_none([float(m.ping_ms) for m in items if m.ping_ms is not None])
+        med_signal = _median_or_none([float(m.signal_value) for m in items if m.signal_value is not None])
 
         perf_cat, _, _ = classify_performance(
             sample_count=len(items),
@@ -244,9 +252,12 @@ def find_nearby_better_networks(
                 median_download_mbps=med_dl,
                 median_upload_mbps=med_ul,
                 median_ping_ms=med_ping,
+                median_signal_dbm=med_signal,
+                signal_quality=classify_signal_strength(med_signal),
                 performance_category=perf_cat,
                 confidence_category=conf_cat,
                 last_measured_at=max(m.measured_at for m in items),
+                source_badge=resolve_source_badge(items),
             )
         )
 
@@ -406,4 +417,81 @@ def build_analytics_history(
         network_type_distribution=net_dist,
         series=series,
         methodology_note="Daily medians computed from completed, non-outlier, non-synthetic measurements.",
+    )
+
+
+def lookup_location_intelligence(
+    db: Session,
+    *,
+    lat: float,
+    lon: float,
+    radius_km: float = 15.0,
+    settings: Settings | None = None,
+) -> AreaLookupResponse:
+    """Resolve signal & operator intelligence for any chosen map coordinate."""
+    cfg = settings or get_settings()
+    cell = quantize_to_cell(lat, lon, cfg.aggregation_cell_precision_meters)
+    area = AreaRepository.get_by_key(db, cell.area_key)
+    nearby = find_nearby_better_networks(db, lat=lat, lon=lon, radius_km=radius_km, settings=cfg)
+
+    if area is not None:
+        detail = get_area_detail(db, area, settings=cfg)
+        if detail.area.measurement_count > 0:
+            available_ops = [
+                op
+                for op in detail.operators
+                if op.status == "available" and op.median_download_mbps is not None
+            ]
+            available_ops.sort(
+                key=lambda op: (
+                    -(op.median_download_mbps or 0.0),
+                    op.median_ping_ms if op.median_ping_ms is not None else 9999.0,
+                )
+            )
+            best_op = available_ops[0].operator if available_ops else detail.area.best_operator
+            note = (
+                f"Best observed operator in {area.display_name or cell.area_key}: {best_op.value} "
+                f"({available_ops[0].median_download_mbps:.1f} Mbps median)."
+                if available_ops and best_op is not None
+                else "Measurements exist in this grid cell, but individual operators still need more samples."
+            )
+            return AreaLookupResponse(
+                query_lat=lat,
+                query_lon=lon,
+                target_area_key=cell.area_key,
+                exact_match=True,
+                area=detail.area,
+                operators=detail.operators,
+                best_operator=best_op,
+                nearby_areas=nearby.results[:12],
+                recent_reports_count=detail.recent_reports_count,
+                recommendation_note=note,
+            )
+
+    empty_ops = build_operator_comparisons([], cfg)
+    if nearby.results:
+        top_nearby = nearby.results[0]
+        note = (
+            f"No measurements yet inside grid cell {cell.area_key}. "
+            f"Strongest nearby signal within {radius_km:.1f} km is {top_nearby.operator.value} at "
+            f"{top_nearby.display_name or top_nearby.area_key} ({top_nearby.median_download_mbps:.1f} Mbps, "
+            f"{top_nearby.distance_km:.1f} km away)."
+        )
+    else:
+        note = (
+            f"No measurements recorded yet inside {cell.area_key} or within {radius_km:.1f} km. "
+            "Run a live speed test or submit a report at this spot to contribute real coverage data."
+        )
+
+    return AreaLookupResponse(
+        query_lat=lat,
+        query_lon=lon,
+        target_area_key=cell.area_key,
+        exact_match=False,
+        area=None,
+        operators=empty_ops,
+        best_operator=None,
+        nearby_areas=nearby.results[:12],
+        recent_reports_count=0,
+        recommendation_note=note,
     )

@@ -2,18 +2,63 @@
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+}
+
+html {
+  scroll-padding-top: 88px;
 }
 
 body {
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background-color: #f4f7fb;
+  color: #0f172a;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .maplibregl-popup-content {
-  background: #0f172a;
-  color: #f1f5f9;
-  border: 1px solid #334155;
-  border-radius: 0.75rem;
-  padding: 0.75rem 1rem;
-  box-shadow: 0 12px 24px rgba(2, 6, 23, 0.55);
+  background: rgba(255, 255, 255, 0.98);
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.9rem;
+  padding: 0.85rem 1rem;
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.22);
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+}
+
+.maplibregl-popup-close-button {
+  color: #64748b;
+  font-size: 16px;
+  padding: 4px 8px;
+}
+
+.maplibregl-ctrl-group {
+  border-radius: 0.75rem !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08) !important;
+  overflow: hidden;
+}
+
+@keyframes gpsPulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.nr-gps-ring {
+  animation: gpsPulse 2.1s cubic-bezier(0.24, 0, 0.38, 1) infinite;
 }

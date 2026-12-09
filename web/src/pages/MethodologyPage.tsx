@@ -1,3 +1,4 @@
+import { SignalBars, SourceDatasetBadge } from "../components/StatusBadge";
 import { useNetRadar } from "../hooks/useNetRadar";
 
 export function MethodologyPage() {
@@ -6,23 +7,25 @@ export function MethodologyPage() {
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="text-2xl font-bold text-white">Methodology, Privacy & Limitations</h1>
-        <p className="text-sm text-slate-400">
-          How NetRadar processes measurements, separates performance from evidence confidence, and protects contributor privacy.
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          Methodology, Signal Grades &amp; Privacy Controls
+        </h1>
+        <p className="text-sm text-slate-600 mt-0.5">
+          How NetRadar aggregates 500m grid signals, grades cellular strength, and separates reference benchmarks from live user tests.
         </p>
       </div>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-        <h2 className="text-base font-semibold text-white">Privacy & Local Storage Controls</h2>
-        <label className="flex items-center gap-2.5 text-xs text-slate-300">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
+        <h2 className="text-base font-bold text-slate-900">Privacy &amp; Offline Storage Controls</h2>
+        <label className="flex items-center gap-2.5 text-xs text-slate-700">
           <input
             type="checkbox"
             checked={preferences.contributionPaused}
             onChange={(e) => void updatePreferences({ contributionPaused: e.target.checked })}
           />
-          <span>Pause background/automatic uploads (keep measurements local only)</span>
+          <span>Pause background uploads (retain measurements strictly in local browser storage)</span>
         </label>
-        <label className="flex items-center gap-2.5 text-xs text-slate-300">
+        <label className="flex items-center gap-2.5 text-xs text-slate-700">
           <input
             type="checkbox"
             checked={preferences.consentCrowdUpload}
@@ -30,45 +33,65 @@ export function MethodologyPage() {
           />
           <span>Allow voluntary measurement uploads</span>
         </label>
-        <label className="flex items-center gap-2.5 text-xs text-slate-300">
+        <label className="flex items-center gap-2.5 text-xs text-slate-700">
           <input
             type="checkbox"
             checked={preferences.consentLocation}
             onChange={(e) => void updatePreferences({ consentLocation: e.target.checked })}
           />
-          <span>Allow approximate location attachment (snapped to 500m grid cells publicly)</span>
+          <span>Allow 500m grid location snapping (raw user GPS points never published)</span>
         </label>
 
         <div className="pt-2">
           <button
             type="button"
             onClick={() => void clearLocalData()}
-            className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
           >
-            Clear Local IndexedDB Cache & Queue ({localRecords.length} record(s))
+            Clear Local IndexedDB Cache &amp; Queue ({localRecords.length} record(s))
           </button>
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3 text-xs text-slate-300 leading-relaxed">
-        <h2 className="text-base font-semibold text-white">Performance vs. Confidence</h2>
-        <p>
-          <strong>Performance Category</strong> (Strong, Moderate, Weak, Insufficient Data) is computed using configurable median download speed and median latency thresholds — never official carrier guarantees. Weak classification requires repeated observations (default 5+) rather than a single slow reading.
-        </p>
-        <p>
-          <strong>Data Confidence</strong> (High, Medium, Low, Insufficient) is calculated independently from sample count, recency, GPS horizontal accuracy, source reliability, throughput consistency, and spatial spread within the cell.
-        </p>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3 text-xs text-slate-700 leading-relaxed">
+        <h2 className="text-base font-bold text-slate-900">Dataset Transparency</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <SourceDatasetBadge badge="reference_baseline" />
+          <span>Initial multi-city India reference baseline so all 4 operators can be inspected out-of-the-box.</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SourceDatasetBadge badge="measured" />
+          <span>Live speed &amp; latency observations run directly by users on NetRadar.</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SourceDatasetBadge badge="user_report" />
+          <span>Qualitative issue reports stored completely apart from median speed calculations.</span>
+        </div>
       </section>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-2 text-xs text-slate-300 leading-relaxed">
-        <h2 className="text-base font-semibold text-white">Honest Product Limitations</h2>
-        <ul className="space-y-1.5 list-disc pl-4">
-          <li>A phone or browser measures only its currently active internet connection; multi-operator comparison across Jio, Airtel, Vi, and BSNL relies on crowd observations across devices.</li>
-          <li>Download and upload speed tests require live connectivity; offline mode serves cached snapshots and local history only.</li>
-          <li>An empty or unmeasured area on the map means <strong>unknown</strong>, never confirmed absence of cellular signal.</li>
-          <li>Public map views aggregate observations into coarse spatial cells and suppress speed metrics below minimum sample counts to protect contributor privacy.</li>
-          <li>AI predictions are disabled until Phase 10, once sufficient representative real measurements have been collected and evaluated on a held-out split.</li>
-        </ul>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3 text-xs text-slate-700 leading-relaxed">
+        <h2 className="text-base font-bold text-slate-900">Signal Strength (dBm) &amp; Performance Scale</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
+            <span><strong>Excellent:</strong> &ge; -85 dBm (strong indoor/outdoor 5G/4G)</span>
+            <SignalBars signalDbm={-76} showValue={false} />
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
+            <span><strong>Good:</strong> -86 to -98 dBm (reliable streaming &amp; voice)</span>
+            <SignalBars signalDbm={-90} showValue={false} />
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
+            <span><strong>Fair:</strong> -99 to -110 dBm (edge coverage / fallback)</span>
+            <SignalBars signalDbm={-104} showValue={false} />
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
+            <span><strong>Poor:</strong> &lt; -110 dBm (frequent drop risk)</span>
+            <SignalBars signalDbm={-114} showValue={false} />
+          </div>
+        </div>
+        <p>
+          <strong>Low-sample Suppression:</strong> Areas with fewer than 3 valid readings suppress throughput medians and display <em>Insufficient Data</em> so isolated fluke tests never mislead travelers.
+        </p>
       </section>
     </div>
   );

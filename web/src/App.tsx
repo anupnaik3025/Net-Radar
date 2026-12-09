@@ -26,7 +26,7 @@ const MethodologyPage = lazy(() =>
 
 function PageLoadingFallback() {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
+    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs font-medium text-slate-500 shadow-2xs">
       Loading view...
     </div>
   );

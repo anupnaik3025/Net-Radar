@@ -32,6 +32,7 @@ class Settings(BaseSettings):
         default_factory=lambda: f"sqlite:///{DEFAULT_SQLITE_PATH.as_posix()}"
     )
     auto_create_tables_on_sqlite: bool = True
+    seed_baseline_on_empty_dev: bool = True
 
     secret_key: str = "dev-only-insecure-change-in-production"
     cors_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

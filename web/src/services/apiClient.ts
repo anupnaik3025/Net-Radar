@@ -2,11 +2,13 @@ import type {
   AnalyticsHistoryResponse,
   AreaDetailResponse,
   AreaListResponse,
+  AreaLookupResponse,
   AreaOperatorsResponse,
   HealthResponse,
   IssueCategory,
   IssueReport,
   IssueReportListResponse,
+  LocationSearchResponse,
   Measurement,
   MeasurementCreatePayload,
   MeasurementListResponse,
@@ -109,6 +111,24 @@ export async function fetchAreaDetail(areaId: string): Promise<AreaDetailRespons
 
 export async function fetchAreaOperators(areaId: string): Promise<AreaOperatorsResponse> {
   return requestJson<AreaOperatorsResponse>(`/areas/${areaId}/operators`);
+}
+
+export async function lookupAreaByCoordinate(params: {
+  lat: number;
+  lon: number;
+  radius_km?: number;
+}): Promise<AreaLookupResponse> {
+  const qs = toQuery({
+    lat: params.lat,
+    lon: params.lon,
+    radius_km: params.radius_km ?? 15,
+  });
+  return requestJson<AreaLookupResponse>(`/areas/lookup${qs}`);
+}
+
+export async function searchLocations(query: string, limit = 8): Promise<LocationSearchResponse> {
+  const qs = toQuery({ q: query, limit });
+  return requestJson<LocationSearchResponse>(`/locations/search${qs}`);
 }
 
 export async function fetchNearbyNetworks(params: {

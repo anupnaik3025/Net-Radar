@@ -1,16 +1,28 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { LocationSearchInput } from "../components/LocationSearchInput";
+import { OperatorBadge, SourceDatasetBadge } from "../components/StatusBadge";
 import { useNetRadar } from "../hooks/useNetRadar";
+import { requestSafeCurrentPosition } from "../services/geolocation";
 import { runAuthorizedSpeedTest, type SpeedTestProgress } from "../services/speedTestRunner";
 import type { NetworkType, Operator } from "../types/netradar";
 
+interface BrowserConnectionInfo {
+  effectiveType?: string;
+  downlink?: number;
+  rtt?: number;
+}
+
 export function SpeedTestPage() {
+  const [searchParams] = useSearchParams();
   const { isOnline, preferences, updatePreferences, enqueueOrSubmitMeasurement, localRecords } =
     useNetRadar();
 
   const [operator, setOperator] = useState<Operator>(preferences.preferredOperator);
   const [networkType, setNetworkType] = useState<NetworkType>("5G");
-  const [latInput, setLatInput] = useState("12.9716");
-  const [lonInput, setLonInput] = useState("77.5946");
+  const [locationLabel, setLocationLabel] = useState("MG Road & Church Street, Bengaluru");
+  const [latInput, setLatInput] = useState("12.9756");
+  const [lonInput, setLonInput] = useState("77.6066");
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -27,27 +39,42 @@ export function SpeedTestPage() {
   const [submitNotice, setSubmitNotice] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  function captureGps() {
+  useEffect(() => {
+    const qLat = Number(searchParams.get("lat"));
+    const qLon = Number(searchParams.get("lon"));
+    const qLabel = searchParams.get("label");
+    if (searchParams.has("lat") && Number.isFinite(qLat) && Number.isFinite(qLon)) {
+      setLatInput(qLat.toFixed(5));
+      setLonInput(qLon.toFixed(5));
+      if (qLabel) setLocationLabel(qLabel);
+    }
+  }, [searchParams]);
+
+  const netConn =
+    typeof navigator !== "undefined"
+      ? (navigator as Navigator & { connection?: BrowserConnectionInfo }).connection
+      : undefined;
+
+  async function captureGps() {
     if (!preferences.consentLocation) {
       setLocationMessage("Please enable Location Consent below before capturing GPS coordinates.");
       return;
     }
-    if (!navigator.geolocation) {
-      setLocationMessage("Geolocation API is unavailable in this browser.");
-      return;
+    setLocationMessage("Requesting browser GPS location...");
+    try {
+      const fix = await requestSafeCurrentPosition(4500);
+      setLatInput(fix.lat.toFixed(6));
+      setLonInput(fix.lon.toFixed(6));
+      setAccuracyM(fix.accuracyM);
+      setLocationLabel("Present GPS Coordinates");
+      setLocationMessage(`GPS fix acquired (±${fix.accuracyM} m accuracy).`);
+    } catch (err) {
+      setLocationMessage(
+        err instanceof Error
+          ? err.message
+          : "Location permission denied or unavailable."
+      );
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLatInput(pos.coords.latitude.toFixed(6));
-        setLonInput(pos.coords.longitude.toFixed(6));
-        setAccuracyM(Math.round(pos.coords.accuracy));
-        setLocationMessage(`GPS fix acquired (±${Math.round(pos.coords.accuracy)} m accuracy).`);
-      },
-      (err) => {
-        setLocationMessage(`Location permission denied or unavailable (${err.message}).`);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
   }
 
   async function startTest() {
@@ -57,7 +84,7 @@ export function SpeedTestPage() {
       return;
     }
     if (!preferences.consentCrowdUpload) {
-      setSubmitNotice("Please grant measurement submission consent below before running and saving a test.");
+      setSubmitNotice("Please enable Measurement Submission consent below before running and saving a test.");
       return;
     }
 
@@ -98,255 +125,262 @@ export function SpeedTestPage() {
       failure_reason: outcome.failureReason,
       consent_granted: preferences.consentCrowdUpload,
       device_metadata: {
-        platform: "web",
-        user_agent_family: navigator.userAgent.slice(0, 80),
+        userAgent: navigator.userAgent.slice(0, 120),
+        locationLabel,
       },
     });
 
-    if (outcome.status === "completed") {
-      setSubmitNotice(
-        record.sync_status === "synced"
-          ? "Speed test completed, validated, and synced to NetRadar database."
-          : "Speed test completed and saved in IndexedDB (pending sync)."
-      );
+    if (record.sync_status === "synced") {
+      setSubmitNotice(`Measurement saved to NetRadar database (${record.payload.test_status}) and tagged as a Live Test.`);
+    } else if (record.sync_status === "pending") {
+      setSubmitNotice("Measurement queued locally in IndexedDB — it will automatically sync when online.");
     } else {
-      setSubmitNotice(
-        `Test ended as '${outcome.status}': ${outcome.failureReason ?? "incomplete"} — logged honestly without fake speeds.`
-      );
+      setSubmitNotice(`Local save failed validation: ${record.error_message || "rejected"}`);
     }
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Authorized Network Speed Test</h1>
-        <p className="text-sm text-slate-400">
-          Measures real HTTP throughput, round-trip latency, and jitter against the authorized NetRadar server endpoint.
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          Live Authorized Speed &amp; Latency Test
+        </h1>
+        <p className="text-sm text-slate-600 mt-0.5">
+          Measures actual round-trip latency, HTTP download throughput, and upload payload timing against NetRadar&apos;s backend.
         </p>
       </div>
 
-      {!isOnline && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 p-4 text-xs text-amber-200">
-          Offline mode detected: Real download/upload speed tests require an internet connection. Your previously saved tests remain visible below.
-        </div>
-      )}
+      <div className="grid gap-6 lg:grid-cols-12 items-start">
+        {/* Left Control Form */}
+        <section className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+          <h2 className="text-sm font-bold text-slate-900">1. Active SIM &amp; Location Setup</h2>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs">
-              <span className="text-slate-300 font-medium">Connected Operator</span>
+              <span className="font-semibold text-slate-700">Active Operator (SIM / Carrier)</span>
               <select
+                aria-label="Mobile operator"
                 value={operator}
                 onChange={(e) => {
                   const op = e.target.value as Operator;
                   setOperator(op);
                   void updatePreferences({ preferredOperator: op });
                 }}
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
               >
                 <option value="JIO">Jio</option>
                 <option value="AIRTEL">Airtel</option>
-                <option value="VI">Vi</option>
+                <option value="VI">Vi (Vodafone Idea)</option>
                 <option value="BSNL">BSNL</option>
-                <option value="OTHER">Other</option>
+                <option value="OTHER">Other / Wi-Fi ISP</option>
               </select>
             </label>
 
             <label className="block text-xs">
-              <span className="text-slate-300 font-medium">Connection Generation</span>
+              <span className="font-semibold text-slate-700">Network Band</span>
               <select
+                aria-label="Network technology"
                 value={networkType}
                 onChange={(e) => setNetworkType(e.target.value as NetworkType)}
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
               >
                 <option value="5G">5G</option>
-                <option value="4G">4G / LTE</option>
+                <option value="4G">4G LTE</option>
                 <option value="3G">3G</option>
                 <option value="2G">2G</option>
-                <option value="WIFI">Wi-Fi (labelled separately)</option>
-                <option value="UNKNOWN">Unknown</option>
+                <option value="WIFI">Wi-Fi</option>
               </select>
             </label>
           </div>
 
-          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-medium text-slate-200">
-                Consent & Privacy Controls
-              </div>
-            </div>
-            <label className="flex items-start gap-2.5 text-xs text-slate-300">
+          <div className="space-y-1.5">
+            <span className="text-xs font-semibold text-slate-700 block">Pick Test Location</span>
+            <LocationSearchInput
+              initialQuery={locationLabel}
+              onSelectLocation={(loc) => {
+                setLocationLabel(loc.display_name);
+                setLatInput(loc.latitude.toFixed(5));
+                setLonInput(loc.longitude.toFixed(5));
+                setAccuracyM(null);
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label>
+              <span className="font-semibold text-slate-700">Latitude</span>
+              <input
+                type="text"
+                value={latInput}
+                onChange={(e) => setLatInput(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
+              />
+            </label>
+            <label>
+              <span className="font-semibold text-slate-700">Longitude</span>
+              <input
+                type="text"
+                value={lonInput}
+                onChange={(e) => setLonInput(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
+              />
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void captureGps()}
+            className="w-full rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100"
+          >
+            Use My Present Browser GPS
+          </button>
+
+          {locationMessage && <div className="text-[11px] font-medium text-sky-700">{locationMessage}</div>}
+
+          <div className="space-y-2 border-t border-slate-200 pt-3 text-xs text-slate-600">
+            <label className="flex items-start gap-2">
               <input
                 type="checkbox"
                 checked={preferences.consentCrowdUpload}
                 onChange={(e) => void updatePreferences({ consentCrowdUpload: e.target.checked })}
-                className="mt-0.5 rounded border-slate-600"
+                className="mt-0.5 rounded border-slate-300"
               />
-              <span>
-                I consent to record and submit this measurement (operator, network type, speeds, latency, timestamp) to NetRadar.
-              </span>
+              <span>Save completed speed test telemetry to NetRadar.</span>
             </label>
-            <label className="flex items-start gap-2.5 text-xs text-slate-300">
+            <label className="flex items-start gap-2">
               <input
                 type="checkbox"
                 checked={preferences.consentLocation}
                 onChange={(e) => void updatePreferences({ consentLocation: e.target.checked })}
-                className="mt-0.5 rounded border-slate-600"
+                className="mt-0.5 rounded border-slate-300"
               />
-              <span>
-                I consent to associate approximate coordinates with this test (snapped to 500m grid cells on public maps).
-              </span>
+              <span>Snap location to public 500m grid cells (coordinates never shown raw).</span>
             </label>
-
-            {preferences.consentLocation && (
-              <div className="grid gap-3 pt-2 sm:grid-cols-3 items-end">
-                <label className="block text-xs">
-                  <span className="text-slate-400">Latitude</span>
-                  <input
-                    value={latInput}
-                    onChange={(e) => setLatInput(e.target.value)}
-                    className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white font-mono"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="text-slate-400">Longitude</span>
-                  <input
-                    value={lonInput}
-                    onChange={(e) => setLonInput(e.target.value)}
-                    className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white font-mono"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={captureGps}
-                  className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25"
-                >
-                  Use Browser GPS
-                </button>
-              </div>
-            )}
-            {locationMessage && <div className="text-[11px] text-cyan-300">{locationMessage}</div>}
           </div>
 
-          {/* Progress Bar & Live Metrics */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="uppercase tracking-wider text-slate-400">
-                Phase: <strong className="text-cyan-300">{progress.phase}</strong>
+          {netConn && (netConn.effectiveType || netConn.downlink || netConn.rtt) && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 flex items-center justify-between">
+              <span className="font-semibold text-slate-700">Browser Connection Hint</span>
+              <span className="font-mono">
+                {netConn.effectiveType?.toUpperCase() || "—"} · ~{netConn.downlink ?? "—"} Mbps · RTT {netConn.rtt ?? "—"} ms
               </span>
-              <span className="font-mono text-slate-300">{progress.percent}%</span>
             </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className="h-full bg-cyan-500 transition-all duration-150"
-                style={{ width: `${progress.percent}%` }}
-              />
-            </div>
+          )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-                <div className="text-[11px] text-slate-400">Download</div>
-                <div className="mt-1 text-lg font-mono font-bold text-emerald-300">
-                  {progress.downloadMbps !== null ? `${progress.downloadMbps.toFixed(2)}` : "—"}
-                </div>
-                <div className="text-[10px] text-slate-500">Mbps</div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-                <div className="text-[11px] text-slate-400">Upload</div>
-                <div className="mt-1 text-lg font-mono font-bold text-cyan-300">
-                  {progress.uploadMbps !== null ? `${progress.uploadMbps.toFixed(2)}` : "—"}
-                </div>
-                <div className="text-[10px] text-slate-500">Mbps</div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-                <div className="text-[11px] text-slate-400">Ping (Median)</div>
-                <div className="mt-1 text-lg font-mono font-bold text-white">
-                  {progress.pingMs !== null ? `${progress.pingMs.toFixed(1)}` : "—"}
-                </div>
-                <div className="text-[10px] text-slate-500">ms</div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-                <div className="text-[11px] text-slate-400">Jitter</div>
-                <div className="mt-1 text-lg font-mono font-bold text-white">
-                  {progress.jitterMs !== null ? `${progress.jitterMs.toFixed(1)}` : "—"}
-                </div>
-                <div className="text-[10px] text-slate-500">ms</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => void startTest()}
               disabled={running || !isOnline}
-              className="rounded-lg bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+              onClick={() => void startTest()}
+              className="flex-1 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
             >
-              {running ? "Testing..." : "Start Authorized Speed Test"}
+              {running ? `Testing (${progress.phase})...` : "Start Live Speed Test"}
             </button>
             {running && (
               <button
                 type="button"
                 onClick={() => abortRef.current?.abort()}
-                className="rounded-lg border border-rose-500/50 bg-rose-500/15 px-4 py-2.5 text-xs font-medium text-rose-200"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
               >
-                Cancel Test
+                Cancel
               </button>
             )}
           </div>
 
           {submitNotice && (
-            <div className="rounded-lg border border-slate-700 bg-slate-950 p-3 text-xs text-slate-200">
+            <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-medium text-sky-900">
               {submitNotice}
             </div>
           )}
-
-          <p className="text-[11px] text-slate-400 leading-relaxed">
-            Note: Results reflect transfer throughput between your device and the configured NetRadar server at this moment; they depend on device hardware, server proximity, background traffic, and radio conditions.
-          </p>
         </section>
 
-        <aside className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-white">Local Measurement History</h2>
-          {localRecords.length === 0 ? (
-            <p className="text-xs text-slate-400">No tests recorded from this browser yet.</p>
-          ) : (
-            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-              {localRecords.slice(0, 12).map((r) => (
-                <div
-                  key={r.client_measurement_id}
-                  className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-white">
-                      {r.payload.operator} · {r.payload.network_type}
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                        r.sync_status === "synced"
-                          ? "bg-emerald-500/15 text-emerald-300"
-                          : r.sync_status === "pending"
-                            ? "bg-amber-500/15 text-amber-300"
-                            : "bg-rose-500/15 text-rose-300"
-                      }`}
-                    >
-                      {r.sync_status}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-slate-300 font-mono">
-                    {r.payload.test_status === "completed"
-                      ? `↓ ${r.payload.download_mbps?.toFixed(1) ?? "—"} · ↑ ${r.payload.upload_mbps?.toFixed(1) ?? "—"} Mbps · ${r.payload.ping_ms?.toFixed(0) ?? "—"} ms`
-                      : `Status: ${r.payload.test_status}`}
-                  </div>
-                  {r.error_message && (
-                    <div className="mt-1 text-[10px] text-rose-300">{r.error_message}</div>
-                  )}
-                </div>
-              ))}
+        {/* Right Telemetry Gauge */}
+        <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">2. Live Telemetry Progress</h2>
+              <p className="text-xs text-slate-500">Testing area: {locationLabel}</p>
+            </div>
+            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold uppercase text-slate-700">
+              {progress.phase} · {progress.percent}%
+            </span>
+          </div>
+
+          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 border border-slate-200">
+            <div
+              className="h-full bg-gradient-to-r from-sky-500 to-indigo-600 transition-all duration-200"
+              style={{ width: `${progress.percent}%` }}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="text-xs font-semibold text-slate-500">Download Speed</div>
+              <div className="mt-1 text-3xl font-extrabold text-emerald-600">
+                {progress.downloadMbps !== null ? progress.downloadMbps.toFixed(1) : "—"}
+                <span className="ml-1 text-sm font-semibold text-slate-500">Mbps</span>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="text-xs font-semibold text-slate-500">Upload Speed</div>
+              <div className="mt-1 text-3xl font-extrabold text-sky-600">
+                {progress.uploadMbps !== null ? progress.uploadMbps.toFixed(1) : "—"}
+                <span className="ml-1 text-sm font-semibold text-slate-500">Mbps</span>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="text-xs font-semibold text-slate-500">Round-Trip Ping</div>
+              <div className="mt-1 text-2xl font-extrabold text-slate-900">
+                {progress.pingMs !== null ? `${progress.pingMs.toFixed(1)} ms` : "—"}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="text-xs font-semibold text-slate-500">Latency Jitter</div>
+              <div className="mt-1 text-2xl font-extrabold text-slate-900">
+                {progress.jitterMs !== null ? `${progress.jitterMs.toFixed(1)} ms` : "—"}
+              </div>
+            </div>
+          </div>
+
+          {progress.errorMessage && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
+              Test error: {progress.errorMessage}
             </div>
           )}
-        </aside>
+
+          {/* Local IndexedDB Recent Runs */}
+          <div className="pt-2 border-t border-slate-200 space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Your Browser Speed Tests ({localRecords.length})
+            </h3>
+            {localRecords.length === 0 ? (
+              <p className="text-xs text-slate-500">No speed tests recorded on this browser yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {localRecords.slice(0, 6).map((rec) => (
+                  <div
+                    key={rec.client_measurement_id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <OperatorBadge operator={rec.payload.operator} compact />
+                      <span className="font-mono font-semibold text-slate-600">{rec.payload.network_type}</span>
+                      <span className="font-bold text-slate-900">
+                        {rec.payload.download_mbps?.toFixed(1) ?? "—"} / {rec.payload.upload_mbps?.toFixed(1) ?? "—"} Mbps
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <SourceDatasetBadge badge="measured" />
+                      <span className="text-[11px] font-semibold text-emerald-700 capitalize">
+                        {rec.sync_status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

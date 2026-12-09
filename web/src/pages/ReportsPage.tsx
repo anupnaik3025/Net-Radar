@@ -1,20 +1,36 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { fetchReports, NetRadarApiError, submitIssueReport } from "../services/apiClient";
+import { useSearchParams } from "react-router";
+import { LocationSearchInput } from "../components/LocationSearchInput";
+import { OperatorBadge, SourceDatasetBadge } from "../components/StatusBadge";
 import { useNetRadar } from "../hooks/useNetRadar";
+import { fetchReports, NetRadarApiError, submitIssueReport } from "../services/apiClient";
 import type { IssueCategory, IssueReport, Operator } from "../types/netradar";
 
 export function ReportsPage() {
+  const [searchParams] = useSearchParams();
   const { preferences } = useNetRadar();
   const [reports, setReports] = useState<IssueReport[]>([]);
   const [notice, setNotice] = useState<string>("");
   const [operator, setOperator] = useState<Operator>("JIO");
   const [category, setCategory] = useState<IssueCategory>("slow_speed");
-  const [lat, setLat] = useState("12.9716");
-  const [lon, setLon] = useState("77.5946");
+  const [locationLabel, setLocationLabel] = useState("MG Road & Church Street, Bengaluru");
+  const [lat, setLat] = useState("12.9756");
+  const [lon, setLon] = useState("77.6066");
   const [description, setDescription] = useState("");
   const [consent, setConsent] = useState(preferences.consentLocation);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const qLat = Number(searchParams.get("lat"));
+    const qLon = Number(searchParams.get("lon"));
+    const qLabel = searchParams.get("label");
+    if (searchParams.has("lat") && Number.isFinite(qLat) && Number.isFinite(qLon)) {
+      setLat(qLat.toFixed(5));
+      setLon(qLon.toFixed(5));
+      if (qLabel) setLocationLabel(qLabel);
+    }
+  }, [searchParams]);
 
   async function reload() {
     try {
@@ -73,138 +89,160 @@ export function ReportsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Network Issue Reports</h1>
-        <p className="text-sm text-slate-400">
-          Report connectivity problems in an area. Reports are clearly tagged as unverified user observations and never mixed with measured throughput medians.
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          Community Connectivity Reports
+        </h1>
+        <p className="text-sm text-slate-600 mt-0.5">
+          Flag call drops, dead zones, or evening congestion. User reports stay cleanly separated from speed measurements.
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-12 items-start">
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4"
+          className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4"
         >
-          <h2 className="text-sm font-semibold text-white">Submit Issue Report</h2>
+          <h2 className="text-sm font-bold text-slate-900">Submit Issue Report</h2>
 
-          <label className="block text-xs">
-            <span className="text-slate-300">Operator</span>
-            <select
-              value={operator}
-              onChange={(e) => setOperator(e.target.value as Operator)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            >
-              <option value="JIO">Jio</option>
-              <option value="AIRTEL">Airtel</option>
-              <option value="VI">Vi</option>
-              <option value="BSNL">BSNL</option>
-              <option value="OTHER">Other</option>
-            </select>
-          </label>
-
-          <label className="block text-xs">
-            <span className="text-slate-300">Issue Category</span>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as IssueCategory)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            >
-              <option value="slow_speed">Slow Speed</option>
-              <option value="no_signal">No Signal / Drops</option>
-              <option value="call_drop">Call Drops</option>
-              <option value="high_latency">High Latency</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
-
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs">
-              <span className="text-slate-400">Latitude</span>
+              <span className="font-semibold text-slate-700">Operator</span>
+              <select
+                value={operator}
+                onChange={(e) => setOperator(e.target.value as Operator)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+              >
+                <option value="JIO">Jio</option>
+                <option value="AIRTEL">Airtel</option>
+                <option value="VI">Vi</option>
+                <option value="BSNL">BSNL</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </label>
+
+            <label className="block text-xs">
+              <span className="font-semibold text-slate-700">Issue Type</span>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as IssueCategory)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+              >
+                <option value="slow_speed">Slow Internet</option>
+                <option value="no_signal">No Signal / Dead Zone</option>
+                <option value="call_drop">Frequent Call Drops</option>
+                <option value="high_latency">High Latency / Packet Loss</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-xs font-semibold text-slate-700 block">Location Picker</span>
+            <LocationSearchInput
+              initialQuery={locationLabel}
+              onSelectLocation={(loc) => {
+                setLocationLabel(loc.display_name);
+                setLat(loc.latitude.toFixed(5));
+                setLon(loc.longitude.toFixed(5));
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label>
+              <span className="font-semibold text-slate-700">Latitude</span>
               <input
+                type="text"
                 value={lat}
                 onChange={(e) => setLat(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white font-mono"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
               />
             </label>
-            <label className="block text-xs">
-              <span className="text-slate-400">Longitude</span>
+            <label>
+              <span className="font-semibold text-slate-700">Longitude</span>
               <input
+                type="text"
                 value={lon}
                 onChange={(e) => setLon(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white font-mono"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
               />
             </label>
           </div>
 
           <label className="block text-xs">
-            <span className="text-slate-300">Description</span>
+            <span className="font-semibold text-slate-700">Observation Notes</span>
             <textarea
               required
-              minLength={5}
+              minLength={6}
+              maxLength={800}
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe time of day, indoor/outdoor context, and symptoms..."
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              placeholder="e.g., Indoor LTE speeds drop below 1 Mbps near the metro station entrance."
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
             />
           </label>
 
-          <label className="flex items-start gap-2 text-xs text-slate-300">
+          <label className="flex items-start gap-2 text-xs text-slate-600">
             <input
               type="checkbox"
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
-              className="mt-0.5"
+              className="mt-0.5 rounded border-slate-300"
             />
-            <span>I consent to snap this report to an approximate 500m area cell.</span>
+            <span>I consent to snapping this report to a public 500m grid cell.</span>
           </label>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+            className="w-full rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-sky-700 shadow-xs disabled:opacity-50"
           >
-            {submitting ? "Submitting..." : "Submit User Report"}
+            {submitting ? "Submitting..." : "Submit Connectivity Report"}
           </button>
 
-          {statusMsg && <div className="text-xs text-cyan-200">{statusMsg}</div>}
-        </form>
-
-        <section className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-white">Submitted User Reports</h2>
-            <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] text-amber-200">
-              Unverified User Submissions
-            </span>
-          </div>
-          {notice && <p className="text-xs text-slate-400">{notice}</p>}
-
-          {reports.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-700 p-6 text-center text-xs text-slate-400">
-              No issue reports submitted yet.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {reports.map((rep) => (
-                <div
-                  key={rep.id}
-                  className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs space-y-1"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-white">
-                      {rep.operator} · {rep.category}
-                    </span>
-                    <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200">
-                      User Report
-                    </span>
-                  </div>
-                  <p className="text-slate-300">{rep.description}</p>
-                  <div className="text-[11px] text-slate-400">
-                    Cell: {rep.area_key ?? "N/A"} · {new Date(rep.created_at).toLocaleString()}
-                  </div>
-                </div>
-              ))}
+          {statusMsg && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-medium text-sky-900">
+              {statusMsg}
             </div>
           )}
+        </form>
+
+        <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Recent Community Reports</h2>
+              <p className="text-xs text-amber-800 mt-0.5">{notice}</p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {reports.length === 0 ? (
+              <p className="text-xs text-slate-500">No connectivity issue reports submitted yet.</p>
+            ) : (
+              reports.map((rep) => (
+                <article
+                  key={rep.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <OperatorBadge operator={rep.operator} compact />
+                      <span className="font-bold text-slate-800 capitalize">
+                        {rep.category.replace("_", " ")}
+                      </span>
+                    </div>
+                    <SourceDatasetBadge badge="user_report" />
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed">{rep.description}</p>
+                  <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-500">
+                    <span className="font-mono">Cell: {rep.area_key ?? "N/A"}</span>
+                    <span>{new Date(rep.created_at).toLocaleString()}</span>
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
         </section>
       </div>
     </div>

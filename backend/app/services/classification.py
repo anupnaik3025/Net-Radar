@@ -183,6 +183,19 @@ def compute_confidence(
     return ConfidenceCategoryEnum.LOW, reasons
 
 
+def classify_signal_strength(median_signal_dbm: float | None) -> str | None:
+    """Classify cellular RSSI/RSRP signal strength (dBm) when signal readings exist."""
+    if median_signal_dbm is None:
+        return None
+    if median_signal_dbm >= -85.0:
+        return "excellent"
+    if median_signal_dbm >= -98.0:
+        return "good"
+    if median_signal_dbm >= -110.0:
+        return "fair"
+    return "poor"
+
+
 def format_freshness_label(last_measured_at: datetime | None) -> str:
     """Format human-readable freshness indicator."""
     if last_measured_at is None:

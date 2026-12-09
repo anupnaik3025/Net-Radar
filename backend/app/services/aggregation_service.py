@@ -13,8 +13,12 @@ from app.models.entities import Area, Measurement
 from app.repositories.area_repo import AreaRepository
 from app.repositories.measurement_repo import MeasurementRepository
 from app.schemas.area import AreaBounds, AreaListResponse, AreaSummaryOut
-from app.schemas.common import ConfidenceCategoryEnum, PerformanceCategoryEnum
-from app.services.classification import classify_performance, compute_confidence
+from app.schemas.common import ConfidenceCategoryEnum, OperatorEnum, PerformanceCategoryEnum
+from app.services.classification import (
+    classify_performance,
+    classify_signal_strength,
+    compute_confidence,
+)
 
 
 def _safe_median(values: list[float]) -> float | None:
@@ -27,6 +31,20 @@ def _normalize_dt(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def resolve_source_badge(measurements: list[Measurement]) -> str:
+    """Distinguish live crowd speed tests from baseline reference observations."""
+    if not measurements:
+        return "measured"
+    source_types = {m.source_type for m in measurements}
+    if source_types == {"external_verified"}:
+        return "reference_baseline"
+    if source_types == {"synthetic_demo"}:
+        return "synthetic_demo"
+    if "external_verified" in source_types and source_types & {"web_app", "android_app"}:
+        return "mixed"
+    return "measured"
 
 
 def summarize_area_measurements(
@@ -43,11 +61,14 @@ def summarize_area_measurements(
     uploads = [float(m.upload_mbps) for m in measurements if m.upload_mbps is not None]
     pings = [float(m.ping_ms) for m in measurements if m.ping_ms is not None]
     jitters = [float(m.jitter_ms) for m in measurements if m.jitter_ms is not None]
+    signals = [float(m.signal_value) for m in measurements if m.signal_value is not None]
 
     med_dl = _safe_median(downloads)
     med_ul = _safe_median(uploads)
     med_ping = _safe_median(pings)
     med_jitter = _safe_median(jitters)
+    med_signal = _safe_median(signals)
+    sig_quality = classify_signal_strength(med_signal)
 
     perf_cat, is_weak, perf_reason = classify_performance(
         sample_count=count,
@@ -61,6 +82,26 @@ def summarize_area_measurements(
 
     timestamps = [_normalize_dt(m.measured_at) for m in measurements]
     suppressed = count < settings.min_samples_for_area_display
+    operators_available = sorted({m.operator for m in measurements})
+
+    by_op: dict[str, list[Measurement]] = defaultdict(list)
+    for item in measurements:
+        by_op[item.operator].append(item)
+
+    best_operator: OperatorEnum | None = None
+    best_score: tuple[float, float] | None = None
+    if not suppressed:
+        for op_name, op_items in by_op.items():
+            if len(op_items) < settings.min_samples_for_area_display:
+                continue
+            op_dl = _safe_median([float(m.download_mbps) for m in op_items if m.download_mbps is not None])
+            op_ping = _safe_median([float(m.ping_ms) for m in op_items if m.ping_ms is not None])
+            if op_dl is None:
+                continue
+            score = (op_dl, -(op_ping if op_ping is not None else 9999.0))
+            if best_score is None or score > best_score:
+                best_score = score
+                best_operator = OperatorEnum(op_name)
 
     cell_spec = GridCellSpec(
         area_key=area.area_key,
@@ -94,13 +135,17 @@ def summarize_area_measurements(
         median_upload_mbps=None if suppressed else med_ul,
         median_ping_ms=None if suppressed else med_ping,
         median_jitter_ms=None if suppressed else med_jitter,
+        median_signal_dbm=None if suppressed else med_signal,
+        signal_quality=None if suppressed else sig_quality,
+        best_operator=best_operator,
+        operators_available=operators_available,
         performance_category=perf_cat,
         confidence_category=conf_cat if not suppressed else ConfidenceCategoryEnum.INSUFFICIENT,
         confidence_reasons=conf_reasons,
         last_measured_at=max(timestamps) if timestamps else None,
         date_window_start=min(timestamps) if timestamps else None,
         date_window_end=max(timestamps) if timestamps else None,
-        source_badge="measured",
+        source_badge=resolve_source_badge(measurements),
         metrics_suppressed_for_low_sample=suppressed,
         is_consistently_weak=is_weak,
     )

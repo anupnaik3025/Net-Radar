@@ -104,6 +104,10 @@ export interface AreaSummary {
   median_upload_mbps: number | null;
   median_ping_ms: number | null;
   median_jitter_ms: number | null;
+  median_signal_dbm?: number | null;
+  signal_quality?: "excellent" | "good" | "fair" | "poor" | null;
+  best_operator?: Operator | null;
+  operators_available?: string[];
   performance_category: PerformanceCategory;
   confidence_category: ConfidenceCategory;
   confidence_reasons: string[];
@@ -131,6 +135,9 @@ export interface OperatorComparisonEntry {
   median_upload_mbps: number | null;
   median_ping_ms: number | null;
   median_jitter_ms: number | null;
+  median_signal_dbm?: number | null;
+  signal_quality?: "excellent" | "good" | "fair" | "poor" | null;
+  source_badge?: string;
   network_distribution: Record<string, number>;
   performance_category: PerformanceCategory;
   confidence_category: ConfidenceCategory;
@@ -167,6 +174,8 @@ export interface NearbyAreaResult {
   median_download_mbps: number;
   median_upload_mbps: number | null;
   median_ping_ms: number | null;
+  median_signal_dbm?: number | null;
+  signal_quality?: "excellent" | "good" | "fair" | "poor" | null;
   performance_category: PerformanceCategory;
   confidence_category: ConfidenceCategory;
   last_measured_at: string;
@@ -237,4 +246,33 @@ export interface UserPreferences {
   consentCrowdUpload: boolean;
   contributionPaused: boolean;
   preferredOperator: Operator;
+}
+
+export interface LocationSearchItem {
+  name: string;
+  display_name: string;
+  state: string | null;
+  country: string;
+  latitude: number;
+  longitude: number;
+  source: string;
+  has_coverage_data: boolean;
+}
+
+export interface LocationSearchResponse {
+  query: string;
+  results: LocationSearchItem[];
+}
+
+export interface AreaLookupResponse {
+  query_lat: number;
+  query_lon: number;
+  target_area_key: string;
+  exact_match: boolean;
+  area: AreaSummary | null;
+  operators: OperatorComparisonEntry[];
+  best_operator: Operator | null;
+  nearby_areas: NearbyAreaResult[];
+  recent_reports_count: number;
+  recommendation_note: string;
 }

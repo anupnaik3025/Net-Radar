@@ -36,6 +36,10 @@ class AreaSummaryOut(BaseModel):
     median_upload_mbps: float | None = None
     median_ping_ms: float | None = None
     median_jitter_ms: float | None = None
+    median_signal_dbm: float | None = None
+    signal_quality: str | None = None
+    best_operator: OperatorEnum | None = None
+    operators_available: list[str] = Field(default_factory=list)
     performance_category: PerformanceCategoryEnum
     confidence_category: ConfidenceCategoryEnum
     confidence_reasons: list[str] = Field(default_factory=list)
@@ -63,6 +67,9 @@ class OperatorComparisonEntry(BaseModel):
     median_upload_mbps: float | None = None
     median_ping_ms: float | None = None
     median_jitter_ms: float | None = None
+    median_signal_dbm: float | None = None
+    signal_quality: str | None = None
+    source_badge: str = "measured"
     network_distribution: dict[str, int] = Field(default_factory=dict)
     performance_category: PerformanceCategoryEnum
     confidence_category: ConfidenceCategoryEnum
@@ -99,6 +106,8 @@ class NearbyAreaResult(BaseModel):
     median_download_mbps: float
     median_upload_mbps: float | None = None
     median_ping_ms: float | None = None
+    median_signal_dbm: float | None = None
+    signal_quality: str | None = None
     performance_category: PerformanceCategoryEnum
     confidence_category: ConfidenceCategoryEnum
     last_measured_at: UtcDateTime
@@ -113,3 +122,32 @@ class NearbyResponse(BaseModel):
     insufficient_nearby_data: bool
     message: str
     results: list[NearbyAreaResult]
+
+
+class LocationSearchItem(BaseModel):
+    name: str
+    display_name: str
+    state: str | None = None
+    country: str = "India"
+    latitude: float
+    longitude: float
+    source: str = "curated"
+    has_coverage_data: bool = False
+
+
+class LocationSearchResponse(BaseModel):
+    query: str
+    results: list[LocationSearchItem]
+
+
+class AreaLookupResponse(BaseModel):
+    query_lat: float
+    query_lon: float
+    target_area_key: str
+    exact_match: bool
+    area: AreaSummaryOut | None = None
+    operators: list[OperatorComparisonEntry] = Field(default_factory=list)
+    best_operator: OperatorEnum | None = None
+    nearby_areas: list[NearbyAreaResult] = Field(default_factory=list)
+    recent_reports_count: int = 0
+    recommendation_note: str

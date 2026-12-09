@@ -8,10 +8,19 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
-from app.schemas.area import AreaDetailResponse, AreaListResponse, AreaOperatorsResponse
+from app.schemas.area import (
+    AreaDetailResponse,
+    AreaListResponse,
+    AreaLookupResponse,
+    AreaOperatorsResponse,
+)
 from app.schemas.common import NetworkTypeEnum, OperatorEnum
 from app.services.aggregation_service import get_area_by_id_or_none, list_area_summaries
-from app.services.comparison_service import get_area_detail, get_area_operators
+from app.services.comparison_service import (
+    get_area_detail,
+    get_area_operators,
+    lookup_location_intelligence,
+)
 
 router = APIRouter(prefix="/areas", tags=["areas"])
 
@@ -59,6 +68,23 @@ def list_areas(
         network_type=network_type.value if network_type else None,
         start_date=start_date,
         end_date=end_date,
+        settings=settings,
+    )
+
+
+@router.get("/lookup", response_model=AreaLookupResponse, summary="Lookup signal & operator coverage at any coordinate")
+def lookup_area_by_coordinate(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+    radius_km: float = Query(default=15.0, gt=0.0, le=100.0),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AreaLookupResponse:
+    return lookup_location_intelligence(
+        db,
+        lat=lat,
+        lon=lon,
+        radius_km=radius_km,
         settings=settings,
     )
 

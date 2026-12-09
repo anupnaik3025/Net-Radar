@@ -20,9 +20,10 @@ def _make_measurement(
     source_type: str = "web_app",
     client_id: str | None = None,
     consent_granted: bool = True,
+    signal_value: int | None = None,
 ) -> dict:
     ts = (measured_at or datetime.now(UTC) - timedelta(minutes=5)).isoformat()
-    return {
+    payload = {
         "client_measurement_id": client_id or str(uuid.uuid4()),
         "operator": operator,
         "network_type": network_type,
@@ -40,6 +41,10 @@ def _make_measurement(
         "source_type": source_type,
         "consent_granted": consent_granted,
     }
+    if signal_value is not None:
+        payload["signal_value"] = signal_value
+        payload["signal_unit"] = "dBm"
+    return payload
 
 
 def test_health_endpoint_reports_sqlite_fallback(client):
@@ -245,3 +250,91 @@ def test_reports_speedtest_and_gated_predictions(client):
     preds = client.get("/api/v1/predictions").json()
     assert preds["model_ready"] is False
     assert preds["predictions"] == []
+
+
+def test_signal_aggregation_location_lookup_and_search(client):
+    for _ in range(3):
+        r1 = client.post(
+            "/api/v1/measurements",
+            json=_make_measurement(
+                operator="JIO",
+                download_mbps=78.0,
+                ping_ms=19.0,
+                lat=12.9784,
+                lon=77.6408,
+                signal_value=-76,
+            ),
+        )
+        assert r1.status_code == 201
+        r2 = client.post(
+            "/api/v1/measurements",
+            json=_make_measurement(
+                operator="AIRTEL",
+                download_mbps=32.0,
+                ping_ms=28.0,
+                lat=12.9784,
+                lon=77.6408,
+                signal_value=-92,
+            ),
+        )
+        assert r2.status_code == 201
+
+    areas_body = client.get("/api/v1/areas").json()
+    assert areas_body["total"] == 1
+    area_item = areas_body["items"][0]
+    assert area_item["median_signal_dbm"] == -84.0
+    assert area_item["signal_quality"] == "excellent"
+    assert area_item["best_operator"] == "JIO"
+    assert area_item["operators_available"] == ["AIRTEL", "JIO"]
+
+    lookup_hit = client.get("/api/v1/areas/lookup", params={"lat": 12.9784, "lon": 77.6408}).json()
+    assert lookup_hit["exact_match"] is True
+    assert lookup_hit["best_operator"] == "JIO"
+    jio_entry = next(op for op in lookup_hit["operators"] if op["operator"] == "JIO")
+    assert jio_entry["median_signal_dbm"] == -76.0
+    assert jio_entry["signal_quality"] == "excellent"
+
+    lookup_miss = client.get("/api/v1/areas/lookup", params={"lat": 12.9784, "lon": 77.6650, "radius_km": 10.0}).json()
+    assert lookup_miss["exact_match"] is False
+    assert lookup_miss["best_operator"] is None
+    assert len(lookup_miss["nearby_areas"]) >= 1
+
+    search_resp = client.get("/api/v1/locations/search", params={"q": "Indiranagar"}).json()
+    assert len(search_resp["results"]) >= 1
+    assert any(item["has_coverage_data"] for item in search_resp["results"])
+
+
+def test_baseline_seeder_is_idempotent_and_transparent(tmp_path):
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.config import Settings
+    from app.core.database import build_engine, init_sqlite_fallback_tables
+    from app.models.entities import Measurement
+    from app.seed_data import seed_reference_baseline
+    from app.services.aggregation_service import list_area_summaries
+
+    db_file = tmp_path / "seed_test.db"
+    cfg = Settings(
+        app_env="development",
+        database_url=f"sqlite:///{db_file.as_posix()}",
+        auto_create_tables_on_sqlite=False,
+    )
+    engine = build_engine(cfg)
+    init_sqlite_fallback_tables(engine)
+    SessionMaker = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    with SessionMaker() as db:
+        first = seed_reference_baseline(db, cfg)
+        second = seed_reference_baseline(db, cfg)
+        assert first > 0
+        assert second == 0
+
+        rows = list(db.scalars(select(Measurement)).all())
+        assert all(row.source_type == "external_verified" for row in rows)
+        assert all((row.device_metadata or {}).get("dataset_tier") == "reference_baseline" for row in rows)
+
+        summaries = list_area_summaries(db, settings=cfg)
+        assert summaries.total >= 15
+        assert all(item.source_badge == "reference_baseline" for item in summaries.items)
+        assert all(item.median_signal_dbm is not None for item in summaries.items)
