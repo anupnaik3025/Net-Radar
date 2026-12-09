@@ -39,6 +39,8 @@ android/.idea/
 postgres_data/
 *.sqlite
 *.db
+*.db-shm
+*.db-wal
 
 # ML Datasets & Artifacts (keep raw data out of source control)
 ml/data/*

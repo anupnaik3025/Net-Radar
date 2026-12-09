@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -50,6 +51,7 @@ export function NetRadarProvider({ children }: { children: ReactNode }) {
   const [localRecords, setLocalRecords] = useState<LocalMeasurementRecord[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncSummary, setLastSyncSummary] = useState<string | null>(null);
+  const syncLockRef = useRef(false);
 
   const reloadLocal = useCallback(async () => {
     const [prefs, records] = await Promise.all([
@@ -61,6 +63,9 @@ export function NetRadarProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const syncNow = useCallback(async () => {
+    if (syncLockRef.current) {
+      return;
+    }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setLastSyncSummary("Offline: pending measurements remain queued safely in IndexedDB.");
       return;
@@ -69,6 +74,7 @@ export function NetRadarProvider({ children }: { children: ReactNode }) {
     if (pending.length === 0) {
       return;
     }
+    syncLockRef.current = true;
     setIsSyncing(true);
     try {
       const response = await syncBulkMeasurements(pending.map((item) => item.payload));
@@ -105,6 +111,7 @@ export function NetRadarProvider({ children }: { children: ReactNode }) {
           : "Sync deferred: server unreachable; local records preserved.";
       setLastSyncSummary(msg);
     } finally {
+      syncLockRef.current = false;
       setIsSyncing(false);
     }
   }, [reloadLocal]);

@@ -65,6 +65,8 @@ def test_valid_measurement_stored_and_queried(client):
     listed = list_resp.json()
     assert listed["total"] == 1
     assert listed["items"][0]["client_measurement_id"] == payload["client_measurement_id"]
+    assert listed["items"][0]["measured_at"].endswith(("Z", "+00:00"))
+    assert listed["items"][0]["received_at"].endswith(("Z", "+00:00"))
 
 
 def test_invalid_inputs_and_missing_consent_rejected(client):

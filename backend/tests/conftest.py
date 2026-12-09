@@ -22,6 +22,7 @@ def client(tmp_path: Path):
     settings = Settings(
         app_env="test",
         database_url=f"sqlite:///{db_file.as_posix()}",
+        auto_create_tables_on_sqlite=False,
         min_samples_for_area_display=3,
         min_samples_for_weak_classification=5,
         speedtest_max_payload_mb=2,

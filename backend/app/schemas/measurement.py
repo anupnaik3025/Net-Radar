@@ -8,7 +8,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.config import get_settings
-from app.schemas.common import NetworkTypeEnum, OperatorEnum, SourceTypeEnum, TestStatusEnum
+from app.schemas.common import NetworkTypeEnum, OperatorEnum, SourceTypeEnum, TestStatusEnum, UtcDateTime
 
 
 def _check_finite(value: float | None, field_name: str) -> float | None:
@@ -122,8 +122,8 @@ class MeasurementOut(BaseModel):
     latitude: float | None
     longitude: float | None
     location_accuracy_m: float | None
-    measured_at: datetime
-    received_at: datetime
+    measured_at: UtcDateTime
+    received_at: UtcDateTime
     test_server: str | None
     test_status: TestStatusEnum
     source_type: SourceTypeEnum

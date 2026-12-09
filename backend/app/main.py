@@ -48,7 +48,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        if settings.is_sqlite and settings.auto_create_tables_on_sqlite:
+        if custom_settings is None and settings.is_sqlite and settings.auto_create_tables_on_sqlite:
             init_sqlite_fallback_tables()
         elif settings.is_postgres:
             logger.info("Configured PostgreSQL+PostGIS backend")

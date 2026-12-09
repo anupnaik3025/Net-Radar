@@ -59,8 +59,8 @@ class Settings(BaseSettings):
     weak_ping_ms: float = Field(default=120.0, gt=0.0)
 
     # Validation & outlier thresholds
-    max_plausible_download_mbps: float = Field(default=5000.0, gt=0.0)
-    max_plausible_upload_mbps: float = Field(default=2500.0, gt=0.0)
+    max_plausible_download_mbps: float = Field(default=25000.0, gt=0.0)
+    max_plausible_upload_mbps: float = Field(default=25000.0, gt=0.0)
     max_plausible_ping_ms: float = Field(default=10000.0, gt=0.0)
     max_plausible_jitter_ms: float = Field(default=5000.0, gt=0.0)
     outlier_download_mbps_threshold: float = Field(default=1500.0, gt=0.0)

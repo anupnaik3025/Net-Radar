@@ -5,12 +5,14 @@ import uuid
 
 from pydantic import BaseModel
 
+from app.schemas.common import UtcDateTime
+
 
 class SyncStatusItem(BaseModel):
     client_id: uuid.UUID
     record_type: str
     status: str
-    received_at: datetime
+    received_at: UtcDateTime
     error_code: str | None = None
 
 
@@ -29,8 +31,8 @@ class HistoryBucket(BaseModel):
 
 
 class AnalyticsHistoryResponse(BaseModel):
-    date_window_start: datetime | None
-    date_window_end: datetime | None
+    date_window_start: UtcDateTime | None
+    date_window_end: UtcDateTime | None
     total_valid_measurements: int
     operator_counts: dict[str, int]
     network_type_distribution: dict[str, int]

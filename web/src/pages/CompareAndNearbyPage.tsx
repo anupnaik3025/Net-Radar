@@ -72,12 +72,25 @@ export function CompareAndNearbyPage() {
   }, [selectedAreaId]);
 
   async function searchNearby() {
-    setLoadingNearby(true);
     setErrorMsg(null);
+    const parsedLat = lat.trim() ? Number(lat) : Number.NaN;
+    const parsedLon = lon.trim() ? Number(lon) : Number.NaN;
+    if (
+      !Number.isFinite(parsedLat) ||
+      !Number.isFinite(parsedLon) ||
+      parsedLat < -90 ||
+      parsedLat > 90 ||
+      parsedLon < -180 ||
+      parsedLon > 180
+    ) {
+      setErrorMsg("Enter valid finite coordinates (Latitude -90..90, Longitude -180..180).");
+      return;
+    }
+    setLoadingNearby(true);
     try {
       const res = await fetchNearbyNetworks({
-        lat: Number(lat),
-        lon: Number(lon),
+        lat: parsedLat,
+        lon: parsedLon,
         radius_km: Number(radiusKm),
         operator: operatorFilter,
       });

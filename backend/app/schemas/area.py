@@ -9,6 +9,7 @@ from app.schemas.common import (
     ConfidenceCategoryEnum,
     OperatorEnum,
     PerformanceCategoryEnum,
+    UtcDateTime,
 )
 
 
@@ -38,9 +39,9 @@ class AreaSummaryOut(BaseModel):
     performance_category: PerformanceCategoryEnum
     confidence_category: ConfidenceCategoryEnum
     confidence_reasons: list[str] = Field(default_factory=list)
-    last_measured_at: datetime | None = None
-    date_window_start: datetime | None = None
-    date_window_end: datetime | None = None
+    last_measured_at: UtcDateTime | None = None
+    date_window_start: UtcDateTime | None = None
+    date_window_end: UtcDateTime | None = None
     source_badge: str = "measured"
     metrics_suppressed_for_low_sample: bool = False
     is_consistently_weak: bool = False
@@ -65,7 +66,7 @@ class OperatorComparisonEntry(BaseModel):
     network_distribution: dict[str, int] = Field(default_factory=dict)
     performance_category: PerformanceCategoryEnum
     confidence_category: ConfidenceCategoryEnum
-    last_measured_at: datetime | None = None
+    last_measured_at: UtcDateTime | None = None
     freshness_label: str
 
 
@@ -80,8 +81,8 @@ class AreaOperatorsResponse(BaseModel):
     area_id: uuid.UUID
     area_key: str
     display_name: str | None = None
-    date_window_start: datetime | None = None
-    date_window_end: datetime | None = None
+    date_window_start: UtcDateTime | None = None
+    date_window_end: UtcDateTime | None = None
     operators: list[OperatorComparisonEntry]
     methodology_disclaimer: str
 
@@ -100,7 +101,7 @@ class NearbyAreaResult(BaseModel):
     median_ping_ms: float | None = None
     performance_category: PerformanceCategoryEnum
     confidence_category: ConfidenceCategoryEnum
-    last_measured_at: datetime
+    last_measured_at: UtcDateTime
     source_badge: str = "measured"
 
 

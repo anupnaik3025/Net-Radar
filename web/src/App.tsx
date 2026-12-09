@@ -1,31 +1,55 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { NetRadarProvider } from "./hooks/useNetRadar";
-import { AnalyticsAndExplorerPage } from "./pages/AnalyticsAndExplorerPage";
-import { CompareAndNearbyPage } from "./pages/CompareAndNearbyPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LandingPage } from "./pages/LandingPage";
-import { MapExplorerPage } from "./pages/MapExplorerPage";
-import { MethodologyPage } from "./pages/MethodologyPage";
-import { ReportsPage } from "./pages/ReportsPage";
 import { SpeedTestPage } from "./pages/SpeedTestPage";
+
+const MapExplorerPage = lazy(() =>
+  import("./pages/MapExplorerPage").then((m) => ({ default: m.MapExplorerPage }))
+);
+const CompareAndNearbyPage = lazy(() =>
+  import("./pages/CompareAndNearbyPage").then((m) => ({ default: m.CompareAndNearbyPage }))
+);
+const AnalyticsAndExplorerPage = lazy(() =>
+  import("./pages/AnalyticsAndExplorerPage").then((m) => ({
+    default: m.AnalyticsAndExplorerPage,
+  }))
+);
+const ReportsPage = lazy(() =>
+  import("./pages/ReportsPage").then((m) => ({ default: m.ReportsPage }))
+);
+const MethodologyPage = lazy(() =>
+  import("./pages/MethodologyPage").then((m) => ({ default: m.MethodologyPage }))
+);
+
+function PageLoadingFallback() {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
+      Loading view...
+    </div>
+  );
+}
 
 export function App() {
   return (
     <NetRadarProvider>
       <BrowserRouter>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/map" element={<MapExplorerPage />} />
-            <Route path="/speed-test" element={<SpeedTestPage />} />
-            <Route path="/compare" element={<CompareAndNearbyPage />} />
-            <Route path="/analytics" element={<AnalyticsAndExplorerPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/methodology" element={<MethodologyPage />} />
-          </Route>
-        </Routes>
+        <Suspense fallback={<PageLoadingFallback />}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/map" element={<MapExplorerPage />} />
+              <Route path="/speed-test" element={<SpeedTestPage />} />
+              <Route path="/compare" element={<CompareAndNearbyPage />} />
+              <Route path="/analytics" element={<AnalyticsAndExplorerPage />} />
+              <Route path="/reports" element={<ReportsPage />} />
+              <Route path="/methodology" element={<MethodologyPage />} />
+            </Route>
+          </Routes>
+        </Suspense>
       </BrowserRouter>
     </NetRadarProvider>
   );

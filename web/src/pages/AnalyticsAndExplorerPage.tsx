@@ -51,6 +51,7 @@ export function AnalyticsAndExplorerPage() {
         if (cancelled) return;
         const cached = await loadCachedHistory();
         setHistory(cached);
+        setMeasurements([]);
         setNotice(
           err instanceof NetRadarApiError
             ? `Backend unavailable (${err.message}); showing cached historical snapshot if available.`

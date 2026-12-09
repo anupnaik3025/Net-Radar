@@ -3,10 +3,12 @@ import {
   addProtocol,
   Map as MapLibreMap,
   NavigationControl,
+  setWorkerUrl,
   type GeoJSONSource,
   type MapLayerMouseEvent,
   type StyleSpecification,
 } from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import type { AreaSummary } from "../types/netradar";
 
@@ -145,10 +147,15 @@ export function NetworkMap({
     [areas, selectedAreaId]
   );
 
+  const areasGeoJsonRef = useRef(areasGeoJson);
+  areasGeoJsonRef.current = areasGeoJson;
+  const mapLoadedRef = useRef(false);
+
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     if (!pmtilesRegistered) {
+      setWorkerUrl(maplibreWorkerUrl);
       const protocol = new Protocol();
       addProtocol("pmtiles", protocol.tile);
       pmtilesRegistered = true;
@@ -166,9 +173,10 @@ export function NetworkMap({
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
 
     map.on("load", () => {
+      mapLoadedRef.current = true;
       map.addSource("netradar-cells", {
         type: "geojson",
-        data: areasGeoJson,
+        data: areasGeoJsonRef.current,
       });
 
       map.addLayer({
@@ -229,6 +237,7 @@ export function NetworkMap({
 
     mapRef.current = map;
     return () => {
+      mapLoadedRef.current = false;
       map.remove();
       mapRef.current = null;
     };
@@ -236,7 +245,7 @@ export function NetworkMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !mapLoadedRef.current) return;
     const src = map.getSource("netradar-cells") as GeoJSONSource | undefined;
     if (src) {
       src.setData(areasGeoJson);
@@ -285,7 +294,7 @@ export function NetworkMap({
         </p>
       </div>
 
-      <div className="absolute bottom-3 right-3 rounded bg-slate-950/85 px-2 py-1 text-[10px] text-slate-400 border border-slate-800">
+      <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-64px)] rounded bg-slate-950/85 px-2.5 py-1 text-[10px] text-slate-300 border border-slate-800 backdrop-blur">
         {hasCustomStyle ? "© OpenStreetMap contributors" : "Offline Reference Grid (configure VITE_MAP_STYLE_URL for street tiles)"}
       </div>
     </div>

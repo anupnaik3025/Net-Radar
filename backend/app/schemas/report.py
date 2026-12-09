@@ -7,7 +7,7 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.schemas.common import OperatorEnum
+from app.schemas.common import OperatorEnum, UtcDateTime
 
 
 class IssueCategoryEnum(StrEnum):
@@ -53,7 +53,7 @@ class IssueReportOut(BaseModel):
     approx_longitude: float | None
     category: IssueCategoryEnum
     description: str
-    created_at: datetime
+    created_at: UtcDateTime
     status: str
     source_badge: str = "user_report"
 

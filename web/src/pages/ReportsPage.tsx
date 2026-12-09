@@ -33,14 +33,31 @@ export function ReportsPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setStatusMsg(null);
+    const parsedLat = lat.trim() ? Number(lat) : Number.NaN;
+    const parsedLon = lon.trim() ? Number(lon) : Number.NaN;
+    if (
+      !Number.isFinite(parsedLat) ||
+      !Number.isFinite(parsedLon) ||
+      parsedLat < -90 ||
+      parsedLat > 90 ||
+      parsedLon < -180 ||
+      parsedLon > 180
+    ) {
+      setStatusMsg("Enter valid coordinates (Latitude -90..90, Longitude -180..180).");
+      return;
+    }
+    if (!consent) {
+      setStatusMsg("Please enable location snapping consent before submitting an issue report.");
+      return;
+    }
     setSubmitting(true);
     try {
       await submitIssueReport({
         operator,
-        latitude: Number(lat),
-        longitude: Number(lon),
+        latitude: parsedLat,
+        longitude: parsedLon,
         category,
-        description,
+        description: description.trim(),
         consent_granted: consent,
       });
       setDescription("");
