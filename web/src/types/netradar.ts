@@ -282,11 +282,25 @@ export interface LocationSearchResponse {
   results: LocationSearchItem[];
 }
 
+export interface PlaceDetails {
+  title: string;
+  full_address: string;
+  place_type: string;
+  road: string | null;
+  locality: string | null;
+  city_or_taluk: string | null;
+  district: string | null;
+  state: string | null;
+  postcode: string | null;
+  country: string | null;
+}
+
 export interface AreaLookupResponse {
   query_lat: number;
   query_lon: number;
   target_area_key: string;
   resolved_place_name?: string | null;
+  place_details?: PlaceDetails | null;
   exact_match: boolean;
   area: AreaSummary | null;
   operators: OperatorComparisonEntry[];

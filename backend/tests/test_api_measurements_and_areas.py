@@ -360,12 +360,35 @@ def test_global_search_and_coordinate_lookup(client):
 
 
 def test_place_type_classification_and_report_area_name(client):
-    from app.services.geocoding_service import classify_place_type
+    from app.services.geocoding_service import classify_place_type, parse_nominatim_place_details
 
     assert classify_place_type("place", "village") == "Village"
     assert classify_place_type("building", "apartments") == "Apartment / Building"
     assert classify_place_type("amenity", "hospital") == "Hospital"
     assert classify_place_type("highway", "primary") == "Main Road"
+
+    parsed = parse_nominatim_place_details(
+        {
+            "name": "National Public School",
+            "category": "amenity",
+            "type": "school",
+            "address": {
+                "road": "100 Feet Road",
+                "neighbourhood": "HAL 2nd Stage",
+                "city": "Bengaluru",
+                "state_district": "Bengaluru Urban",
+                "state": "Karnataka",
+                "postcode": "560038",
+                "country": "India",
+            },
+        }
+    )
+    assert parsed is not None
+    assert parsed.title == "National Public School"
+    assert parsed.place_type == "School"
+    assert parsed.postcode == "560038"
+    assert parsed.district == "Bengaluru Urban"
+    assert "Bengaluru" in parsed.full_address
 
     created = client.post(
         "/api/v1/reports",

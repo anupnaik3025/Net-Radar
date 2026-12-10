@@ -45,6 +45,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch (err) {
+    if (init?.signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      throw err;
+    }
     throw new NetRadarApiError(
       err instanceof Error ? err.message : "Network request failed",
       0,

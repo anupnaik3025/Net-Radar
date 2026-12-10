@@ -63,3 +63,33 @@ export function describeLatency(pingMs: number | null | undefined): string {
   if (pingMs <= 90) return `${Math.round(pingMs)} ms (Moderate delay)`;
   return `${Math.round(pingMs)} ms (High delay / Laggy)`;
 }
+
+export function describeActivityReadiness(
+  downloadMbps: number | null | undefined,
+  pingMs: number | null | undefined
+): Array<{ label: string; status: "Great" | "OK" | "Poor"; ok: boolean }> {
+  const dl = downloadMbps ?? 0;
+  const ping = pingMs ?? 999;
+  return [
+    {
+      label: "4K Video & Streaming",
+      status: dl >= 25 ? "Great" : dl >= 10 ? "OK" : "Poor",
+      ok: dl >= 10,
+    },
+    {
+      label: "Zoom / WhatsApp Video Calls",
+      status: dl >= 12 && ping <= 65 ? "Great" : dl >= 5 ? "OK" : "Poor",
+      ok: dl >= 5,
+    },
+    {
+      label: "UPI Payments & Navigation",
+      status: dl >= 2 ? "Great" : "Poor",
+      ok: dl >= 2,
+    },
+    {
+      label: "Online Gaming / Live Meet",
+      status: dl >= 25 && ping <= 35 ? "Great" : dl >= 10 && ping <= 65 ? "OK" : "Poor",
+      ok: dl >= 10 && ping <= 65,
+    },
+  ];
+}

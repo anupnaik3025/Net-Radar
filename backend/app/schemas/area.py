@@ -157,11 +157,25 @@ class LocationSearchResponse(BaseModel):
     results: list[LocationSearchItem]
 
 
+class PlaceDetailsOut(BaseModel):
+    title: str
+    full_address: str
+    place_type: str = "Location"
+    road: str | None = None
+    locality: str | None = None
+    city_or_taluk: str | None = None
+    district: str | None = None
+    state: str | None = None
+    postcode: str | None = None
+    country: str | None = None
+
+
 class AreaLookupResponse(BaseModel):
     query_lat: float
     query_lon: float
     target_area_key: str
     resolved_place_name: str | None = None
+    place_details: PlaceDetailsOut | None = None
     exact_match: bool
     area: AreaSummaryOut | None = None
     operators: list[OperatorComparisonEntry] = Field(default_factory=list)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   addProtocol,
   Map as MapLibreMap,
@@ -454,6 +454,7 @@ interface NetworkMapProps {
   userLocation?: { lat: number; lon: number; accuracyM?: number } | null;
   inspectedLocation?: { lat: number; lon: number; label?: string } | null;
   inspectedZoneColor?: string | null;
+  overlayCard?: ReactNode;
   onSelectArea: (area: AreaSummary) => void;
   onMapClick?: (lat: number, lon: number, featureLabel?: string, featureType?: string) => void;
   onViewportChange?: (lat: number, lon: number) => void;
@@ -584,6 +585,7 @@ export function NetworkMap({
   userLocation = null,
   inspectedLocation = null,
   inspectedZoneColor = "#0284c7",
+  overlayCard = null,
   onSelectArea,
   onMapClick,
   onViewportChange,
@@ -1375,6 +1377,13 @@ export function NetworkMap({
           </>
         )}
       </div>
+
+      {/* On-Map Clicked Place Full Quick Info Card (desktop/tablet) */}
+      {overlayCard && (
+        <div className="pointer-events-auto hidden sm:block absolute bottom-3 right-3 z-20 w-[260px] md:w-[325px] max-w-[calc(100%-18.5rem)]">
+          {overlayCard}
+        </div>
+      )}
     </div>
   );
 }

@@ -37,7 +37,7 @@ from app.services.classification import (
     compute_confidence,
     format_freshness_label,
 )
-from app.services.geocoding_service import reverse_geocode_place
+from app.services.geocoding_service import reverse_geocode_details, reverse_geocode_place
 
 
 def _median_or_none(values: list[float]) -> float | None:
@@ -585,11 +585,15 @@ def lookup_location_intelligence(
                 )
             else:
                 note = "Measurements exist in this grid cell, but individual operators still need more samples."
+            exact_place = reverse_geocode_details(lat, lon) if cfg.app_env != "test" else None
             return AreaLookupResponse(
                 query_lat=lat,
                 query_lon=lon,
                 target_area_key=cell.area_key,
-                resolved_place_name=area.display_name,
+                resolved_place_name=(
+                    exact_place.full_address if exact_place is not None else area.display_name
+                ),
+                place_details=exact_place,
                 exact_match=True,
                 area=detail.area,
                 operators=detail.operators,
@@ -603,7 +607,8 @@ def lookup_location_intelligence(
 
     empty_ops = build_operator_comparisons([], cfg)
     nearest_global = None if nearby.results else _find_closest_global_hub(db, lat=lat, lon=lon, cfg=cfg)
-    place_label = reverse_geocode_place(lat, lon) if cfg.app_env != "test" else None
+    place_details = reverse_geocode_details(lat, lon) if cfg.app_env != "test" else None
+    place_label = place_details.full_address if place_details is not None else None
     friendly_name = place_label or f"this spot ({lat:.4f}, {lon:.4f})"
 
     if nearby.results:
@@ -631,6 +636,7 @@ def lookup_location_intelligence(
         query_lon=lon,
         target_area_key=cell.area_key,
         resolved_place_name=place_label,
+        place_details=place_details,
         exact_match=False,
         area=None,
         operators=empty_ops,

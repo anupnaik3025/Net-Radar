@@ -13,6 +13,7 @@ import {
 import { fetchAreaDetail, fetchAreas, lookupAreaByCoordinate } from "../services/apiClient";
 import { requestSafeCurrentPosition } from "../services/geolocation";
 import {
+  describeActivityReadiness,
   describeLatency,
   describeSignalBars,
   describeSpeedForPeople,
@@ -71,6 +72,7 @@ export function MapExplorerPage() {
   const [networkFilter, setNetworkFilter] = useState<"" | NetworkType>("");
   const [colorMode, setColorMode] = useState<ZoneColorMode>("operator");
   const [showGuide, setShowGuide] = useState<boolean>(readInitialGuideOpen);
+  const [showOverlayCard, setShowOverlayCard] = useState<boolean>(true);
 
   const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
   const [areaDetail, setAreaDetail] = useState<AreaDetailResponse | null>(null);
@@ -103,6 +105,7 @@ export function MapExplorerPage() {
   const [error, setError] = useState<string | null>(null);
   const lookupAbortRef = useRef<AbortController | null>(null);
   const initialQueryAppliedRef = useRef(false);
+  const asideRef = useRef<HTMLElement | null>(null);
 
   const dismissGuide = () => {
     setShowGuide(false);
@@ -146,6 +149,7 @@ export function MapExplorerPage() {
       lookupAbortRef.current = controller;
 
       setInspectedLocation({ lat, lon, label, placeType });
+      setShowOverlayCard(true);
       if (zoom !== undefined) {
         setFocusCenter({ lat, lon, zoom });
       }
@@ -153,7 +157,7 @@ export function MapExplorerPage() {
       setClosestRefDetail(null);
 
       try {
-        const lookup = await lookupAreaByCoordinate({ lat, lon, radius_km: 35 }, controller.signal);
+        const lookup = await lookupAreaByCoordinate({ lat, lon, radius_km: 50 }, controller.signal);
         if (controller.signal.aborted) return;
         setLocationLookup(lookup);
 
@@ -169,20 +173,25 @@ export function MapExplorerPage() {
         } else {
           setSelectedAreaId(null);
           setAreaDetail(null);
-          if (lookup.nearby_areas.length > 0) {
-            const closest = lookup.nearby_areas[0];
+          const closestByDistance = [...lookup.nearby_areas].sort(
+            (a, b) => a.distance_km - b.distance_km
+          );
+          const closest = closestByDistance[0] ?? lookup.nearest_global_area ?? null;
+          if (closest) {
             try {
               const refDetail = await fetchAreaDetail(closest.area_id);
               if (!controller.signal.aborted) {
                 setClosestRefDetail({ detail: refDetail, distanceKm: closest.distance_km });
               }
             } catch {
-              // Fall back gracefully to lookup.nearby_areas cards
+              // Fall back cleanly
             }
           }
         }
       } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return;
+        }
         setLocationNotice(
           err instanceof Error ? err.message : "Unable to look up signals at this location right now."
         );
@@ -216,6 +225,7 @@ export function MapExplorerPage() {
     lookupAbortRef.current?.abort();
     setSelectedAreaId(area.area_id);
     setClosestRefDetail(null);
+    setShowOverlayCard(true);
     setInspectedLocation({
       lat: area.centroid_lat,
       lon: area.centroid_lon,
@@ -227,7 +237,7 @@ export function MapExplorerPage() {
     try {
       const [detail, lookup] = await Promise.all([
         fetchAreaDetail(area.area_id),
-        lookupAreaByCoordinate({ lat: area.centroid_lat, lon: area.centroid_lon, radius_km: 35 }),
+        lookupAreaByCoordinate({ lat: area.centroid_lat, lon: area.centroid_lon, radius_km: 50 }),
       ]);
       setAreaDetail(detail);
       setLocationLookup(lookup);
@@ -268,10 +278,14 @@ export function MapExplorerPage() {
 
   const usingNearbyEstimate = !areaDetail && closestRefDetail !== null;
   const effectiveDetail = areaDetail ?? closestRefDetail?.detail ?? null;
+  const placeDetails = locationLookup?.place_details ?? null;
 
   const inspectorTitle = useMemo(() => {
     if (inspectedLocation?.label && inspectedLocation.label !== "Your Present Location") {
       return inspectedLocation.label;
+    }
+    if (placeDetails?.title) {
+      return placeDetails.title;
     }
     if (locationLookup?.resolved_place_name) {
       return locationLookup.resolved_place_name;
@@ -280,7 +294,9 @@ export function MapExplorerPage() {
       return areaDetail.area.display_name;
     }
     return inspectedLocation?.label || "Tap any building, institution, or village";
-  }, [areaDetail, inspectedLocation, locationLookup]);
+  }, [areaDetail, inspectedLocation, locationLookup, placeDetails]);
+
+  const inspectorType = inspectedLocation?.placeType || placeDetails?.place_type || null;
 
   const sortedOperators = useMemo(() => {
     const list = effectiveDetail?.operators ?? locationLookup?.operators ?? [];
@@ -300,13 +316,20 @@ export function MapExplorerPage() {
     return sortedOperators.find((op) => op.operator === operatorFilter) ?? null;
   }, [operatorFilter, sortedOperators]);
 
-  const activeSpeedInsight = useMemo(() => {
-    const dl =
-      focusedOperatorSummary?.median_download_mbps ??
-      effectiveDetail?.area.median_download_mbps ??
-      null;
-    return describeSpeedForPeople(dl);
-  }, [effectiveDetail, focusedOperatorSummary]);
+  const activeDownloadMbps =
+    focusedOperatorSummary?.median_download_mbps ?? effectiveDetail?.area.median_download_mbps ?? null;
+  const activePingMs =
+    focusedOperatorSummary?.median_ping_ms ?? effectiveDetail?.area.median_ping_ms ?? null;
+
+  const activeSpeedInsight = useMemo(
+    () => describeSpeedForPeople(activeDownloadMbps),
+    [activeDownloadMbps]
+  );
+
+  const activityReadiness = useMemo(
+    () => describeActivityReadiness(activeDownloadMbps, activePingMs),
+    [activeDownloadMbps, activePingMs]
+  );
 
   const activeBestOperator = useMemo(() => {
     if (areaDetail && locationLookup?.best_operator) return locationLookup.best_operator;
@@ -328,6 +351,119 @@ export function MapExplorerPage() {
     return OPERATOR_THEME[op]?.hex ?? "#0284c7";
   }, [activeBestOperator, colorMode, effectiveDetail, operatorFilter]);
 
+  const addressRows = useMemo(() => {
+    if (!placeDetails) return [];
+    const items: Array<{ label: string; value: string }> = [];
+    if (placeDetails.road) items.push({ label: "Street / Road", value: placeDetails.road });
+    if (placeDetails.locality) items.push({ label: "Area / Village", value: placeDetails.locality });
+    if (placeDetails.city_or_taluk) items.push({ label: "City / Taluk", value: placeDetails.city_or_taluk });
+    if (placeDetails.district && placeDetails.district !== placeDetails.city_or_taluk) {
+      items.push({ label: "District", value: placeDetails.district });
+    }
+    if (placeDetails.state || placeDetails.postcode) {
+      items.push({
+        label: "State & PIN",
+        value: [placeDetails.state, placeDetails.postcode].filter(Boolean).join(" · "),
+      });
+    }
+    if (placeDetails.country) items.push({ label: "Country", value: placeDetails.country });
+    return items;
+  }, [placeDetails]);
+
+  const mapOverlayCard =
+    showOverlayCard && inspectedLocation ? (
+      <div className="rounded-2xl border border-slate-200/95 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-3.5 shadow-2xl backdrop-blur space-y-2.5 text-slate-900 dark:text-slate-100">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {inspectorType && (
+                <span className="rounded-md bg-sky-100 dark:bg-sky-900/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-200">
+                  {inspectorType}
+                </span>
+              )}
+              {usingNearbyEstimate && closestRefDetail && (
+                <span className="rounded-md bg-amber-100 dark:bg-amber-900/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                  Tower Est · {closestRefDetail.distanceKm.toFixed(1)} km
+                </span>
+              )}
+            </div>
+            <div className="text-xs font-extrabold truncate mt-0.5">{inspectorTitle}</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
+              {placeDetails?.full_address ||
+                locationLookup?.resolved_place_name ||
+                `GPS ${inspectedLocation.lat.toFixed(4)}, ${inspectedLocation.lon.toFixed(4)}`}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowOverlayCard(false)}
+            aria-label="Minimize place popup"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+
+        {loadingInspect ? (
+          <div className="text-[11px] font-medium text-slate-500">Checking place &amp; all SIMs...</div>
+        ) : effectiveDetail ? (
+          <>
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 text-[11px]">
+              <span className="font-extrabold text-emerald-700 dark:text-emerald-300">
+                {activeSpeedInsight.headline}
+                {activeDownloadMbps !== null ? ` · ${activeDownloadMbps.toFixed(1)} Mbps` : ""}
+              </span>
+              {activeBestOperator && <OperatorBadge operator={activeBestOperator} compact />}
+            </div>
+
+            {regionalCarriers.length > 0 ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                {regionalCarriers.slice(0, 4).map((c) => (
+                  <div
+                    key={c.carrier_name}
+                    className="rounded-lg border border-slate-200/80 dark:border-slate-700 px-2 py-1 text-[10px] flex items-center justify-between gap-1"
+                  >
+                    <span className="font-semibold truncate">{c.carrier_name}</span>
+                    <span className="font-bold shrink-0">
+                      {c.median_download_mbps !== null ? `${c.median_download_mbps.toFixed(0)}M` : "—"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-1">
+                {sortedOperators.slice(0, 4).map((op) => (
+                  <div
+                    key={op.operator}
+                    className="rounded-lg border border-slate-200/80 dark:border-slate-700 px-1.5 py-1 text-center"
+                  >
+                    <div className="text-[9px] font-extrabold text-slate-500 dark:text-slate-400">
+                      {op.operator}
+                    </div>
+                    <div className="text-[11px] font-extrabold">
+                      {op.median_download_mbps !== null ? `${Math.round(op.median_download_mbps)}M` : "—"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => asideRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="w-full rounded-lg bg-sky-600 hover:bg-sky-700 py-1.5 text-[11px] font-bold text-white transition cursor-pointer"
+            >
+              See Complete Place &amp; Signal Details &rarr;
+            </button>
+          </>
+        ) : (
+          <div className="text-[11px] text-slate-600 dark:text-slate-300">
+            GPS {inspectedLocation.lat.toFixed(4)}, {inspectedLocation.lon.toFixed(4)}
+          </div>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div className="space-y-4">
       {/* Interactive Onboarding Guidance Banner */}
@@ -339,7 +475,7 @@ export function MapExplorerPage() {
                 ?
               </span>
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                Quick Guide: How to Explore Signal Zones on NetRadar Map
+                Quick Guide: How to Explore Full Place &amp; Signal Info on NetRadar Map
               </h2>
             </div>
             <button
@@ -357,26 +493,26 @@ export function MapExplorerPage() {
                 1. Start Typing Any Place
               </div>
               <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
-                Type even 1–2 letters of a school, college, hospital, village, or street in the search
-                bar to get instant suggestions.
+                Type 1+ letters of a school, college, hospital, village, or street in Search for
+                instant suggestions.
               </p>
             </div>
             <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/80 p-3">
               <div className="font-extrabold text-emerald-700 dark:text-emerald-300">
-                2. Tap Any Area or Building
+                2. Click Anywhere for Full Info
               </div>
               <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
-                Clicking anywhere on the map draws a Signal Zone ring around that spot and displays{" "}
-                <strong>Jio, Airtel, Vi &amp; BSNL</strong> speeds side by side.
+                Tap any building or spot to highlight its Signal Zone and view exact street/PIN
+                address, activity readiness, and <strong>Jio, Airtel, Vi &amp; BSNL</strong> speeds.
               </p>
             </div>
             <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/80 p-3">
               <div className="font-extrabold text-indigo-700 dark:text-indigo-300">
-                3. Switch SIM &amp; Map Detail
+                3. Switch SIM &amp; Detail Mode
               </div>
               <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
-                Pick a SIM chip below to color zones for your network, change zone view, or switch
-                between <strong>3D Modern</strong>, <strong>OSM All Details</strong>, and{" "}
+                Select your SIM below to color zones for your carrier, toggle zone overlays, or view{" "}
+                <strong>3D Modern</strong>, <strong>OSM All Details</strong>, and{" "}
                 <strong>Satellite</strong>.
               </p>
             </div>
@@ -384,7 +520,7 @@ export function MapExplorerPage() {
         </section>
       )}
 
-      {/* Clean Search & Control Command Bar (No Jump Clutter!) */}
+      {/* Clean Search & Control Command Bar */}
       <section className="relative z-30 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           <div className="flex-1">
@@ -472,9 +608,7 @@ export function MapExplorerPage() {
                   type="button"
                   onClick={() => {
                     setOperatorFilter(op.value);
-                    if (op.value !== "" && colorMode === "off") {
-                      setColorMode("operator");
-                    } else if (op.value !== "") {
+                    if (op.value !== "") {
                       setColorMode("operator");
                     }
                   }}
@@ -514,7 +648,7 @@ export function MapExplorerPage() {
           </div>
 
           <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Tap any area on the map to light up its <strong>Signal Zone</strong> &amp; view all SIM speeds
+            Click any place to see address, activity readiness &amp; all SIM speeds
           </div>
         </div>
 
@@ -531,10 +665,10 @@ export function MapExplorerPage() {
         )}
       </section>
 
-      {/* Main Split View: Dominant 2026 Map Canvas + Clicked Place All-SIM Signal Inspector */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <div className="xl:col-span-8 space-y-2">
-          <div className="relative h-[500px] sm:h-[580px] lg:h-[660px] w-full">
+      {/* Main Split View: Side-by-Side starting at lg (1024px+) + On-Map Floating Quick Card */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:col-span-7 space-y-2">
+          <div className="relative h-[470px] sm:h-[540px] lg:h-[640px] w-full">
             <NetworkMap
               areas={areas}
               selectedAreaId={selectedAreaId}
@@ -544,6 +678,7 @@ export function MapExplorerPage() {
               userLocation={userLocation}
               inspectedLocation={inspectedLocation}
               inspectedZoneColor={inspectedZoneColor}
+              overlayCard={mapOverlayCard}
               onSelectArea={(area) => void handleSelectArea(area)}
               onMapClick={(lat, lon, featureLabel, featureType) =>
                 void inspectCoordinate(lat, lon, featureLabel, undefined, featureType)
@@ -551,6 +686,7 @@ export function MapExplorerPage() {
               onViewportChange={(lat, lon) => setMapCenter({ lat, lon })}
             />
           </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
             <span>
               Loaded{" "}
@@ -561,44 +697,81 @@ export function MapExplorerPage() {
               across cities, towns, colleges &amp; villages.
             </span>
             <span>
-              Tip: Switch top-left to <strong>OSM All Details</strong> to see every institution,
-              building &amp; rural lane
+              Switch top-left to <strong>OSM All Details</strong> for every institution, building
+              &amp; rural lane
             </span>
           </div>
         </div>
 
-        {/* All-Network Inspector Card for Clicked Place */}
-        <aside className="xl:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                  Selected Area Signal Info
-                </span>
-                {inspectedLocation?.placeType && (
-                  <span className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                    {inspectedLocation.placeType}
+        {/* Full Selected Place & All-SIM Information Panel */}
+        <aside
+          ref={asideRef}
+          className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-4"
+        >
+          {/* Place Header & Full Structured Address */}
+          <div className="space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                    Full Place &amp; Signal Information
                   </span>
-                )}
+                  {inspectorType && (
+                    <span className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                      {inspectorType}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white mt-0.5 break-words">
+                  {inspectorTitle}
+                </h2>
               </div>
-              <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white mt-0.5 break-words">
-                {inspectorTitle}
-              </h2>
-              {inspectedLocation && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  GPS {inspectedLocation.lat.toFixed(4)}, {inspectedLocation.lon.toFixed(4)}
-                  {effectiveDetail ? ` · ${effectiveDetail.area.measurement_count} readings` : ""}
-                </p>
+              {effectiveDetail && (
+                <div className="shrink-0">
+                  {usingNearbyEstimate ? (
+                    <span className="inline-flex items-center rounded-full border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                      Nearest Tower ({closestRefDetail!.distanceKm.toFixed(1)} km)
+                    </span>
+                  ) : (
+                    <SourceDatasetBadge badge={effectiveDetail.area.source_badge} />
+                  )}
+                </div>
               )}
             </div>
-            {effectiveDetail && (
-              <div className="shrink-0">
-                {usingNearbyEstimate ? (
-                  <span className="inline-flex items-center rounded-full border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                    Nearest Tower ({closestRefDetail!.distanceKm.toFixed(1)} km)
+
+            {(placeDetails?.full_address || locationLookup?.resolved_place_name) && (
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {placeDetails?.full_address || locationLookup?.resolved_place_name}
+              </p>
+            )}
+
+            {addressRows.length > 0 && (
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-2.5 text-[11px]">
+                {addressRows.map((row) => (
+                  <div key={row.label} className="min-w-0">
+                    <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                      {row.label}
+                    </span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate block">
+                      {row.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {inspectedLocation && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>
+                  GPS {inspectedLocation.lat.toFixed(5)}, {inspectedLocation.lon.toFixed(5)}
+                </span>
+                {locationLookup && (
+                  <span>
+                    Community Issue Reports Nearby:{" "}
+                    <strong className="text-slate-700 dark:text-slate-200">
+                      {locationLookup.recent_reports_count}
+                    </strong>
                   </span>
-                ) : (
-                  <SourceDatasetBadge badge={effectiveDetail.area.source_badge} />
                 )}
               </div>
             )}
@@ -606,14 +779,14 @@ export function MapExplorerPage() {
 
           {loadingInspect ? (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-6 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
-              Loading all SIM signal zones &amp; nearest tower speeds...
+              Resolving street address, landmarks &amp; all SIM speeds at this location...
             </div>
           ) : effectiveDetail ? (
             <div className="space-y-4">
               {usingNearbyEstimate && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/40 p-3 text-xs text-sky-900 dark:text-sky-100 leading-relaxed">
-                  <strong>Signal Zone Highlighted:</strong> No direct test logged inside this exact
-                  building yet — showing all-SIM benchmarks from{" "}
+                  <strong>Signal Zone Highlighted:</strong> No direct speed test logged at this exact
+                  coordinate yet — showing all-SIM speeds from the closest measured tower area:{" "}
                   <strong>{closestRefDetail!.detail.area.display_name}</strong> (
                   {closestRefDetail!.distanceKm.toFixed(1)} km away).
                 </div>
@@ -650,20 +823,44 @@ export function MapExplorerPage() {
                 </div>
               </div>
 
-              {/* Clean Metrics Grid */}
+              {/* Practical Activity Readiness Grid */}
+              <div className="space-y-1.5">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  What Works Smoothly Here
+                </h3>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {activityReadiness.map((act) => (
+                    <div
+                      key={act.label}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-2.5 py-2 flex items-center justify-between gap-1 text-[11px]"
+                    >
+                      <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                        {act.label}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${
+                          act.status === "Great"
+                            ? "bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300"
+                            : act.status === "OK"
+                              ? "bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300"
+                              : "bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300"
+                        }`}
+                      >
+                        {act.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Speed Metrics Grid */}
               <div className="grid grid-cols-3 gap-2">
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-2.5">
                   <div className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
                     Download
                   </div>
                   <div className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
-                    {(focusedOperatorSummary?.median_download_mbps ??
-                      effectiveDetail.area.median_download_mbps) !== null
-                      ? `${(
-                          focusedOperatorSummary?.median_download_mbps ??
-                          effectiveDetail.area.median_download_mbps
-                        )!.toFixed(1)} Mbps`
-                      : "Pending"}
+                    {activeDownloadMbps !== null ? `${activeDownloadMbps.toFixed(1)} Mbps` : "Pending"}
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-2.5">
@@ -685,23 +882,13 @@ export function MapExplorerPage() {
                     Response
                   </div>
                   <div className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
-                    {(focusedOperatorSummary?.median_ping_ms ??
-                      effectiveDetail.area.median_ping_ms) !== null
-                      ? `${Math.round(
-                          (focusedOperatorSummary?.median_ping_ms ??
-                            effectiveDetail.area.median_ping_ms)!
-                        )} ms`
-                      : "—"}
+                    {activePingMs !== null ? `${Math.round(activePingMs)} ms` : "—"}
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                <span>
-                  {describeLatency(
-                    focusedOperatorSummary?.median_ping_ms ?? effectiveDetail.area.median_ping_ms
-                  )}
-                </span>
+                <span>{describeLatency(activePingMs)}</span>
                 <ConfidenceBadge
                   category={
                     focusedOperatorSummary?.confidence_category ??
@@ -710,7 +897,7 @@ export function MapExplorerPage() {
                 />
               </div>
 
-              {/* All Operators Breakdown */}
+              {/* All Networks Breakdown */}
               {regionalCarriers.length > 0 ? (
                 <div className="space-y-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -812,64 +999,14 @@ export function MapExplorerPage() {
                 </Link>
               </div>
             </div>
-          ) : locationLookup ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-100 leading-relaxed">
-                <div className="font-bold mb-1">Outside Current Tower Benchmark Footprint</div>
-                <p>{locationLookup.recommendation_note}</p>
-              </div>
-
-              {locationLookup.nearest_global_area && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const g = locationLookup.nearest_global_area!;
-                    void inspectCoordinate(
-                      g.centroid_lat,
-                      g.centroid_lon,
-                      g.display_name ?? g.area_key,
-                      12.8,
-                      "Mapped Hub"
-                    );
-                  }}
-                  className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:border-sky-400 p-3 transition cursor-pointer"
-                >
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Closest Mapped Signal Hub
-                  </div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white mt-0.5">
-                    {locationLookup.nearest_global_area.display_name} ·{" "}
-                    {locationLookup.nearest_global_area.median_download_mbps.toFixed(1)} Mbps
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {locationLookup.nearest_global_area.distance_km.toFixed(0)} km away — Tap to open
-                  </div>
-                </button>
-              )}
-
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  to="/speed-test"
-                  className="flex-1 text-center rounded-xl bg-sky-600 hover:bg-sky-700 px-3 py-2 text-xs font-bold text-white transition"
-                >
-                  Run 1st Test Here
-                </Link>
-                <Link
-                  to="/reports"
-                  className="flex-1 text-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
-                >
-                  Report Problem
-                </Link>
-              </div>
-            </div>
           ) : (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-4 text-xs text-slate-600 dark:text-slate-300 space-y-2">
               <p className="font-semibold text-slate-800 dark:text-slate-100">
                 Click any school, college, hospital, building, or village on the map.
               </p>
               <p>
-                A colored Signal Zone will highlight right around that place and display all SIM speeds
-                side by side.
+                A colored Signal Zone will highlight right around that place and display full address
+                and all SIM speeds side by side.
               </p>
             </div>
           )}

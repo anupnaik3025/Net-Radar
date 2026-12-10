@@ -5,16 +5,16 @@ import time
 
 import httpx
 
-from app.schemas.area import LocationSearchItem
+from app.schemas.area import LocationSearchItem, PlaceDetailsOut
 
 logger = logging.getLogger(__name__)
 
 _HTTP_CLIENT = httpx.Client(
-    timeout=1.6,
+    timeout=2.2,
     headers={"User-Agent": "NetRadar-SignalAtlas/1.0 (https://github.com/anupnaik3025/Net-Radar)"},
 )
 _SEARCH_CACHE: dict[str, tuple[float, list[LocationSearchItem]]] = {}
-_REVERSE_CACHE: dict[str, tuple[float, str | None]] = {}
+_REVERSE_CACHE: dict[str, tuple[float, PlaceDetailsOut | None]] = {}
 _CACHE_TTL_SECONDS = 600.0
 
 _PLACE_LABELS: dict[str, str] = {
@@ -89,41 +89,147 @@ def _join_unique(parts: list[str | None]) -> str:
     return ", ".join(ordered)
 
 
-def reverse_geocode_place(lat: float, lon: float) -> str | None:
-    """Resolve a human-readable village, street, building, or area name for coordinates."""
+def parse_nominatim_place_details(payload: dict) -> PlaceDetailsOut | None:
+    """Convert a Nominatim reverse response into structured consumer-friendly details."""
+    addr = payload.get("address") or {}
+    road = addr.get("road") or addr.get("pedestrian") or addr.get("footway")
+    locality = (
+        addr.get("neighbourhood")
+        or addr.get("quarter")
+        or addr.get("suburb")
+        or addr.get("village")
+        or addr.get("hamlet")
+        or addr.get("residential")
+    )
+    city_or_taluk = (
+        addr.get("town")
+        or addr.get("city")
+        or addr.get("county")
+        or addr.get("municipality")
+    )
+    district = addr.get("state_district") or addr.get("district")
+    state = addr.get("state")
+    postcode = addr.get("postcode")
+    country = addr.get("country")
+
+    raw_name = (payload.get("name") or "").strip()
+    title = raw_name or road or locality or city_or_taluk or district or state
+    if not title:
+        return None
+
+    full_address = (
+        _join_unique(
+            [
+                raw_name or None,
+                road if road != title else None,
+                locality if locality != title else None,
+                city_or_taluk if city_or_taluk != title else None,
+                district if district != city_or_taluk else None,
+                f"{state} {postcode}".strip() if state and postcode else (state or postcode),
+                country,
+            ]
+        )
+        or payload.get("display_name")
+        or str(title)
+    )
+    place_type = classify_place_type(payload.get("category"), payload.get("type"))
+    if place_type in ("Location", "Public Place") and locality and locality == title:
+        place_type = "Village" if addr.get("village") or addr.get("hamlet") else "Area / Locality"
+    elif place_type in ("Location", "Public Place") and road and road == title:
+        place_type = "Road / Street"
+
+    return PlaceDetailsOut(
+        title=str(title),
+        full_address=str(full_address),
+        place_type=place_type,
+        road=str(road) if road else None,
+        locality=str(locality) if locality else None,
+        city_or_taluk=str(city_or_taluk) if city_or_taluk else None,
+        district=str(district) if district else None,
+        state=str(state) if state else None,
+        postcode=str(postcode) if postcode else None,
+        country=str(country) if country else None,
+    )
+
+
+def reverse_geocode_details(lat: float, lon: float) -> PlaceDetailsOut | None:
+    """Resolve full structured address, PIN, locality & POI type for any map spot."""
     cache_key = f"{lat:.4f},{lon:.4f}"
     now = time.monotonic()
     cached = _REVERSE_CACHE.get(cache_key)
     if cached and (now - cached[0]) < _CACHE_TTL_SECONDS:
-        return cached[1]
+        return cached[1].model_copy() if cached[1] is not None else None
 
-    resolved: str | None = None
+    details: PlaceDetailsOut | None = None
+
+    # Primary: Nominatim returns full road/village/taluk/district/state/postcode structure
     try:
-        resp = _HTTP_CLIENT.get("https://photon.komoot.io/reverse", params={"lat": lat, "lon": lon, "limit": 1})
-        if resp.status_code == 200:
-            features = (resp.json() or {}).get("features") or []
-            if features:
-                props = features[0].get("properties") or {}
-                resolved = (
-                    _join_unique(
-                        [
-                            props.get("name"),
-                            props.get("street"),
-                            props.get("locality") or props.get("district"),
-                            props.get("city") or props.get("county"),
-                            props.get("state"),
-                            props.get("country"),
-                        ]
-                    )
-                    or None
-                )
+        nom = _HTTP_CLIENT.get(
+            "https://nominatim.openstreetmap.org/reverse",
+            params={"lat": lat, "lon": lon, "format": "jsonv2", "addressdetails": 1, "zoom": 18},
+        )
+        if nom.status_code == 200:
+            details = parse_nominatim_place_details(nom.json() or {})
     except Exception as exc:  # noqa: BLE001
-        logger.debug("Reverse geocode skipped: %s", exc)
+        logger.debug("Nominatim reverse geocode skipped: %s", exc)
+
+    # Secondary fallback: Photon reverse
+    if details is None:
+        try:
+            resp = _HTTP_CLIENT.get(
+                "https://photon.komoot.io/reverse",
+                params={"lat": lat, "lon": lon, "limit": 1},
+            )
+            if resp.status_code == 200:
+                features = (resp.json() or {}).get("features") or []
+                if features:
+                    props = features[0].get("properties") or {}
+                    title = (
+                        props.get("name")
+                        or props.get("street")
+                        or props.get("locality")
+                        or props.get("district")
+                        or props.get("city")
+                    )
+                    if title:
+                        full = _join_unique(
+                            [
+                                props.get("name"),
+                                props.get("street"),
+                                props.get("locality") or props.get("district"),
+                                props.get("city") or props.get("county"),
+                                props.get("state"),
+                                props.get("country"),
+                            ]
+                        )
+                        details = PlaceDetailsOut(
+                            title=str(title),
+                            full_address=full or str(title),
+                            place_type=classify_place_type(props.get("osm_key"), props.get("osm_value")),
+                            road=str(props.get("street")) if props.get("street") else None,
+                            locality=str(props.get("locality") or props.get("district"))
+                            if (props.get("locality") or props.get("district"))
+                            else None,
+                            city_or_taluk=str(props.get("city") or props.get("county"))
+                            if (props.get("city") or props.get("county"))
+                            else None,
+                            state=str(props.get("state")) if props.get("state") else None,
+                            postcode=str(props.get("postcode")) if props.get("postcode") else None,
+                            country=str(props.get("country")) if props.get("country") else None,
+                        )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Photon reverse geocode skipped: %s", exc)
 
     if len(_REVERSE_CACHE) >= 512:
         _REVERSE_CACHE.pop(next(iter(_REVERSE_CACHE)), None)
-    _REVERSE_CACHE[cache_key] = (now, resolved)
-    return resolved
+    _REVERSE_CACHE[cache_key] = (now, details)
+    return details.model_copy() if details is not None else None
+
+
+def reverse_geocode_place(lat: float, lon: float) -> str | None:
+    """Resolve a human-readable village, street, building, or area name for coordinates."""
+    details = reverse_geocode_details(lat, lon)
+    return details.full_address if details is not None else None
 
 
 def search_osm_places(
