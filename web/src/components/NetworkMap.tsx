@@ -7,17 +7,243 @@ import {
   Popup,
   setWorkerUrl,
   type GeoJSONSource,
+  type LayerSpecification,
   type MapLayerMouseEvent,
   type StyleSpecification,
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { useTheme } from "../hooks/useTheme";
-import type { AreaSummary } from "../types/netradar";
+import type { AreaSummary, Operator } from "../types/netradar";
 
 const OPENFREEMAP_LIBERTY_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 const CARTO_DARK_MATTER_STYLE =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+
+export type BasemapViewMode = "street" | "osm" | "satellite";
+
+const SIM_COLOR_RAMPS: Record<
+  Operator,
+  { name: string; strong: string; moderate: string; weak: string }
+> = {
+  JIO: { name: "Jio", strong: "#0284c7", moderate: "#38bdf8", weak: "#93c5fd" },
+  AIRTEL: { name: "Airtel", strong: "#e11d48", moderate: "#fb7185", weak: "#fda4af" },
+  VI: { name: "Vi", strong: "#7c3aed", moderate: "#a78bfa", weak: "#c4b5fd" },
+  BSNL: { name: "BSNL", strong: "#0d9488", moderate: "#2dd4bf", weak: "#99f6e4" },
+  OTHER: { name: "Global", strong: "#4f46e5", moderate: "#818cf8", weak: "#c7d2fe" },
+};
+
+let cachedModernLibertyStyle: StyleSpecification | null = null;
+let pendingLibertyPromise: Promise<StyleSpecification | string> | null = null;
+
+async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
+  if (cachedModernLibertyStyle) {
+    return structuredClone(cachedModernLibertyStyle);
+  }
+  if (!pendingLibertyPromise) {
+    pendingLibertyPromise = fetch(OPENFREEMAP_LIBERTY_STYLE)
+      .then((res) => {
+        if (!res.ok) throw new Error(`Style HTTP ${res.status}`);
+        return res.json() as Promise<StyleSpecification>;
+      })
+      .then((style) => {
+        const layers = [...style.layers];
+        const enhancedLayers: LayerSpecification[] = [];
+
+        for (const layer of layers) {
+          const clone = structuredClone(layer) as Record<string, unknown>;
+          const id = String(clone.id ?? "");
+
+          if (id === "park") {
+            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#c7f0d2", "fill-opacity": 0.72 };
+          } else if (id === "landuse_school") {
+            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#fef3c7", "fill-opacity": 0.85 };
+          } else if (id === "landuse_hospital") {
+            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#ffe4e6", "fill-opacity": 0.85 };
+          } else if (id === "building") {
+            clone.minzoom = 12;
+            clone.paint = {
+              ...(clone.paint as Record<string, unknown>),
+              "fill-color": "#e2e8f0",
+              "fill-outline-color": "#cbd5e1",
+            };
+          } else if (id === "building-3d") {
+            clone.minzoom = 12.5;
+            clone.paint = {
+              ...(clone.paint as Record<string, unknown>),
+              "fill-extrusion-color": "#e6ecf5",
+              "fill-extrusion-opacity": 0.9,
+            };
+          } else if (id === "poi_r1") {
+            clone.minzoom = 11.5;
+          } else if (id === "poi_r7") {
+            clone.minzoom = 12.5;
+          } else if (id === "poi_r20") {
+            clone.minzoom = 13.5;
+          } else if (id === "label_village") {
+            clone.minzoom = 8.5;
+          }
+          enhancedLayers.push(clone as LayerSpecification);
+        }
+
+        // Inject crisp high-visibility vector pin & label layers for Schools, Colleges, Hospitals & Landmarks
+        const eduFilter = [
+          "in",
+          ["get", "class"],
+          ["literal", ["school", "college", "university", "library", "kindergarten"]],
+        ];
+        const healthFilter = [
+          "in",
+          ["get", "class"],
+          ["literal", ["hospital", "clinic", "doctors", "pharmacy"]],
+        ];
+        const marketFilter = [
+          "in",
+          ["get", "class"],
+          ["literal", ["mall", "supermarket", "marketplace", "shop", "bank", "hotel", "fuel", "restaurant", "cafe", "place_of_worship", "stadium"]],
+        ];
+        const textFieldExpr = [
+          "coalesce",
+          ["get", "name:latin"],
+          ["get", "name"],
+        ];
+
+        const customPoiLayers: Record<string, unknown>[] = [
+          {
+            id: "nr-poi-schools-dots",
+            type: "circle",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 11.2,
+            filter: eduFilter,
+            paint: {
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.2, 4, 15, 6.5],
+              "circle-color": "#d97706",
+              "circle-stroke-width": 1.6,
+              "circle-stroke-color": "#ffffff",
+            },
+          },
+          {
+            id: "nr-poi-schools-labels",
+            type: "symbol",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 11.5,
+            filter: eduFilter,
+            layout: {
+              "text-field": textFieldExpr,
+              "text-font": ["Noto Sans Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 11.5, 10, 15, 12],
+              "text-offset": [0, 1.15],
+              "text-anchor": "top",
+              "text-max-width": 10,
+            },
+            paint: {
+              "text-color": "#92400e",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.6,
+            },
+          },
+          {
+            id: "nr-poi-health-dots",
+            type: "circle",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 11.8,
+            filter: healthFilter,
+            paint: {
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.8, 3.8, 15, 6],
+              "circle-color": "#e11d48",
+              "circle-stroke-width": 1.5,
+              "circle-stroke-color": "#ffffff",
+            },
+          },
+          {
+            id: "nr-poi-health-labels",
+            type: "symbol",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 12.2,
+            filter: healthFilter,
+            layout: {
+              "text-field": textFieldExpr,
+              "text-font": ["Noto Sans Bold"],
+              "text-size": 10.5,
+              "text-offset": [0, 1.15],
+              "text-anchor": "top",
+              "text-max-width": 9,
+            },
+            paint: {
+              "text-color": "#be123c",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.5,
+            },
+          },
+          {
+            id: "nr-poi-commerce-dots",
+            type: "circle",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 12.8,
+            filter: marketFilter,
+            paint: {
+              "circle-radius": 3.4,
+              "circle-color": "#059669",
+              "circle-stroke-width": 1.2,
+              "circle-stroke-color": "#ffffff",
+            },
+          },
+          {
+            id: "nr-poi-commerce-labels",
+            type: "symbol",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 13.2,
+            filter: marketFilter,
+            layout: {
+              "text-field": textFieldExpr,
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 10,
+              "text-offset": [0, 1.05],
+              "text-anchor": "top",
+              "text-max-width": 9,
+            },
+            paint: {
+              "text-color": "#065f46",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.4,
+            },
+          },
+        ];
+
+        const nextStyle: StyleSpecification = {
+          ...style,
+          name: "netradar-modern-3d-poi",
+          layers: [...enhancedLayers, ...(customPoiLayers as LayerSpecification[])],
+        };
+        cachedModernLibertyStyle = nextStyle;
+        return structuredClone(nextStyle);
+      })
+      .catch(() => OPENFREEMAP_LIBERTY_STYLE);
+  }
+  return pendingLibertyPromise;
+}
+
+function buildOsmFullDetailStyle(): StyleSpecification {
+  return {
+    version: 8,
+    name: "netradar-osm-full-detail",
+    sources: {
+      osm: {
+        type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 19,
+      },
+    },
+    layers: [{ id: "osm-detail-tiles", type: "raster", source: "osm" }],
+  };
+}
 
 function buildSatelliteStyle(): StyleSpecification {
   return {
@@ -43,30 +269,10 @@ function buildSatelliteStyle(): StyleSpecification {
     },
     layers: [
       { id: "satellite-base", type: "raster", source: "satellite" },
-      { id: "satellite-labels", type: "raster", source: "labels", paint: { "raster-opacity": 0.9 } },
+      { id: "satellite-labels", type: "raster", source: "labels", paint: { "raster-opacity": 0.92 } },
     ],
   };
 }
-
-const GLOBAL_CITY_MARKERS = {
-  type: "FeatureCollection" as const,
-  features: [
-    { name: "Bengaluru", coords: [77.5946, 12.9716] },
-    { name: "Mumbai", coords: [72.8777, 19.076] },
-    { name: "New Delhi", coords: [77.209, 28.6139] },
-    { name: "London", coords: [-0.1278, 51.5074] },
-    { name: "New York", coords: [-73.984, 40.7549] },
-    { name: "Tokyo", coords: [139.7004, 35.6595] },
-    { name: "Singapore", coords: [103.8607, 1.2834] },
-    { name: "Dubai", coords: [55.2744, 25.1972] },
-    { name: "Sydney", coords: [151.2093, -33.8688] },
-    { name: "São Paulo", coords: [-46.6559, -23.5614] },
-  ].map((c) => ({
-    type: "Feature" as const,
-    properties: { name: c.name },
-    geometry: { type: "Point" as const, coordinates: c.coords },
-  })),
-};
 
 function buildOfflineGridGeoJson() {
   const features = [];
@@ -105,7 +311,6 @@ function buildFallbackStyle(isDark: boolean): StyleSpecification {
     name: isDark ? "netradar-offline-dark" : "netradar-offline-light",
     sources: {
       graticule: { type: "geojson", data: buildOfflineGridGeoJson() },
-      cities: { type: "geojson", data: GLOBAL_CITY_MARKERS },
     },
     layers: [
       { id: "bg", type: "background", paint: { "background-color": isDark ? "#081226" : "#eaf0f7" } },
@@ -114,17 +319,6 @@ function buildFallbackStyle(isDark: boolean): StyleSpecification {
         type: "line",
         source: "graticule",
         paint: { "line-color": isDark ? "#1e293b" : "#cbd5e1", "line-width": 1 },
-      },
-      {
-        id: "city-dots",
-        type: "circle",
-        source: "cities",
-        paint: {
-          "circle-radius": 4,
-          "circle-color": "#0284c7",
-          "circle-stroke-width": 1.5,
-          "circle-stroke-color": isDark ? "#0f172a" : "#ffffff",
-        },
       },
     ],
   };
@@ -136,11 +330,12 @@ interface NetworkMapProps {
   areas: AreaSummary[];
   selectedAreaId: string | null;
   focusCenter: { lat: number; lon: number; zoom?: number } | null;
-  colorMode?: "performance" | "operator";
+  colorMode?: "operator" | "performance";
+  activeOperator?: "" | Operator;
   userLocation?: { lat: number; lon: number; accuracyM?: number } | null;
   inspectedLocation?: { lat: number; lon: number; label?: string } | null;
   onSelectArea: (area: AreaSummary) => void;
-  onMapClick?: (lat: number, lon: number) => void;
+  onMapClick?: (lat: number, lon: number, featureLabel?: string, featureType?: string) => void;
   onViewportChange?: (lat: number, lon: number) => void;
 }
 
@@ -164,42 +359,88 @@ function createPinElement(): HTMLDivElement {
   return wrap;
 }
 
-function buildZoneColorExpression(colorMode: "performance" | "operator") {
-  if (colorMode === "operator") {
+function buildZoneColorExpression(
+  colorMode: "operator" | "performance",
+  activeOperator: "" | Operator
+) {
+  if (colorMode === "performance") {
     return [
       "match",
-      ["get", "best_operator"],
-      "JIO",
-      "#0284c7",
-      "AIRTEL",
-      "#e11d48",
-      "VI",
-      "#7c3aed",
-      "BSNL",
-      "#0d9488",
-      "OTHER",
-      "#6366f1",
+      ["get", "performance_category"],
+      "strong",
+      "#10b981",
+      "moderate",
+      "#f59e0b",
+      "weak",
+      "#f43f5e",
       "#64748b",
     ];
   }
+
+  if (activeOperator) {
+    const ramp = SIM_COLOR_RAMPS[activeOperator] ?? SIM_COLOR_RAMPS.OTHER;
+    return [
+      "match",
+      ["get", "performance_category"],
+      "strong",
+      ramp.strong,
+      "moderate",
+      ramp.moderate,
+      "weak",
+      ramp.weak,
+      ramp.moderate,
+    ];
+  }
+
   return [
     "match",
-    ["get", "performance_category"],
-    "strong",
-    "#10b981",
-    "moderate",
-    "#f59e0b",
-    "weak",
-    "#f43f5e",
+    ["get", "best_operator"],
+    "JIO",
+    "#0284c7",
+    "AIRTEL",
+    "#e11d48",
+    "VI",
+    "#7c3aed",
+    "BSNL",
+    "#0d9488",
+    "OTHER",
+    "#4f46e5",
     "#64748b",
   ];
+}
+
+function formatOsmPoiCategory(osmClass: string | undefined): string {
+  switch ((osmClass || "").toLowerCase()) {
+    case "university":
+    case "college":
+      return "College / University";
+    case "school":
+    case "kindergarten":
+      return "School / Campus";
+    case "hospital":
+    case "clinic":
+      return "Hospital / Clinic";
+    case "mall":
+    case "supermarket":
+    case "marketplace":
+      return "Shopping / Market";
+    case "rail":
+    case "bus":
+    case "airport":
+      return "Transit Hub";
+    case "park":
+      return "Park / Ground";
+    default:
+      return "Building / Landmark";
+  }
 }
 
 export function NetworkMap({
   areas,
   selectedAreaId,
   focusCenter,
-  colorMode = "performance",
+  colorMode = "operator",
+  activeOperator = "",
   userLocation = null,
   inspectedLocation = null,
   onSelectArea,
@@ -207,7 +448,7 @@ export function NetworkMap({
   onViewportChange,
 }: NetworkMapProps) {
   const { isDark } = useTheme();
-  const [mapMode, setMapMode] = useState<"street" | "satellite">("street");
+  const [mapMode, setMapMode] = useState<BasemapViewMode>("street");
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -220,6 +461,7 @@ export function NetworkMap({
   const onMapClickRef = useRef(onMapClick);
   const onViewportChangeRef = useRef(onViewportChange);
   const colorModeRef = useRef(colorMode);
+  const activeOperatorRef = useRef(activeOperator);
   const isDarkRef = useRef(isDark);
   const mapModeRef = useRef(mapMode);
   const prevStyleKeyRef = useRef<string>(`${isDark ? "dark" : "light"}:${mapMode}`);
@@ -234,6 +476,7 @@ export function NetworkMap({
   onMapClickRef.current = onMapClick;
   onViewportChangeRef.current = onViewportChange;
   colorModeRef.current = colorMode;
+  activeOperatorRef.current = activeOperator;
   isDarkRef.current = isDark;
   mapModeRef.current = mapMode;
 
@@ -268,14 +511,19 @@ export function NetworkMap({
       features: areas.map((area) => {
         const shortName = (area.display_name || area.area_key).split(",")[0];
         const speedTag =
-          area.median_download_mbps !== null ? `${Math.round(area.median_download_mbps)} Mbps` : "Low sample";
+          area.median_download_mbps !== null
+            ? `${Math.round(area.median_download_mbps)} Mbps`
+            : "Low sample";
+        const simTag = activeOperator
+          ? `${SIM_COLOR_RAMPS[activeOperator].name} · ${speedTag}`
+          : `${shortName} · ${speedTag}`;
         return {
           type: "Feature" as const,
           properties: {
             area_id: area.area_id,
             area_key: area.area_key,
             display_name: area.display_name || area.area_key,
-            short_label: `${shortName} · ${speedTag}`,
+            short_label: simTag,
             performance_category: area.performance_category,
             best_operator: area.best_operator || "NONE",
             carrier_label: area.carrier_label || "",
@@ -291,7 +539,7 @@ export function NetworkMap({
         };
       }),
     }),
-    [areas, selectedAreaId]
+    [activeOperator, areas, selectedAreaId]
   );
 
   const areasGeoJsonRef = useRef(areasGeoJson);
@@ -299,15 +547,21 @@ export function NetworkMap({
   areasGeoJsonRef.current = areasGeoJson;
   pointsGeoJsonRef.current = pointsGeoJson;
 
-  function resolveBasemapStyle(darkMode: boolean, layerMode: "street" | "satellite"): string | StyleSpecification {
+  async function resolveBasemapStyle(
+    darkMode: boolean,
+    layerMode: BasemapViewMode
+  ): Promise<string | StyleSpecification> {
     if (fellBackRef.current) return buildFallbackStyle(darkMode);
     if (layerMode === "satellite") return buildSatelliteStyle();
+    if (layerMode === "osm") return buildOsmFullDetailStyle();
     const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL?.trim();
     if (configuredStyle) return configuredStyle;
-    return darkMode ? CARTO_DARK_MATTER_STYLE : OPENFREEMAP_LIBERTY_STYLE;
+    if (darkMode) return CARTO_DARK_MATTER_STYLE;
+    return getModern3DStreetStyle();
   }
 
   useEffect(() => {
+    let disposed = false;
     if (!containerRef.current || mapRef.current) return;
 
     if (!pmtilesRegistered) {
@@ -323,282 +577,367 @@ export function NetworkMap({
       setBasemapStatus("offline");
     }
 
-    const map = new MapLibreMap({
-      container: containerRef.current,
-      style: resolveBasemapStyle(isDarkRef.current, mapModeRef.current),
-      center: [78.0, 21.0],
-      zoom: 4.1,
-      attributionControl: false,
+    void resolveBasemapStyle(isDarkRef.current, mapModeRef.current).then((initialStyle) => {
+      if (disposed || !containerRef.current) return;
+
+      const map = new MapLibreMap({
+        container: containerRef.current,
+        style: initialStyle,
+        center: [77.61, 12.9716],
+        zoom: 11.8,
+        pitch: 28,
+        attributionControl: false,
+      });
+
+      map.addControl(new NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
+
+      const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 12 });
+      hoverPopupRef.current = popup;
+
+      const attachOverlayLayers = () => {
+        mapLoadedRef.current = true;
+        if (!map.getSource("netradar-cells")) {
+          map.addSource("netradar-cells", { type: "geojson", data: areasGeoJsonRef.current });
+        } else {
+          (map.getSource("netradar-cells") as GeoJSONSource).setData(areasGeoJsonRef.current);
+        }
+
+        if (!map.getSource("netradar-points")) {
+          map.addSource("netradar-points", { type: "geojson", data: pointsGeoJsonRef.current });
+        } else {
+          (map.getSource("netradar-points") as GeoJSONSource).setData(pointsGeoJsonRef.current);
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const colorExpr = buildZoneColorExpression(colorModeRef.current, activeOperatorRef.current) as any;
+
+        if (!map.getLayer("netradar-zone-outer")) {
+          map.addLayer({
+            id: "netradar-zone-outer",
+            type: "circle",
+            source: "netradar-points",
+            paint: {
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                1, 16,
+                4.5, 30,
+                9, 54,
+                12, 108,
+                14, 175,
+              ],
+              "circle-color": colorExpr,
+              "circle-blur": 0.55,
+              "circle-opacity":
+                isDarkRef.current || mapModeRef.current !== "street" ? 0.34 : 0.25,
+            },
+          });
+        }
+
+        if (!map.getLayer("netradar-zone-mid")) {
+          map.addLayer({
+            id: "netradar-zone-mid",
+            type: "circle",
+            source: "netradar-points",
+            paint: {
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                1, 9,
+                4.5, 16,
+                9, 32,
+                12, 62,
+                14, 96,
+              ],
+              "circle-color": colorExpr,
+              "circle-blur": 0.24,
+              "circle-opacity":
+                isDarkRef.current || mapModeRef.current !== "street" ? 0.44 : 0.34,
+            },
+          });
+        }
+
+        if (!map.getLayer("netradar-cells-fill")) {
+          map.addLayer({
+            id: "netradar-cells-fill",
+            type: "fill",
+            source: "netradar-cells",
+            paint: {
+              "fill-color": colorExpr,
+              "fill-opacity": ["case", ["==", ["get", "selected"], 1], 0.44, 0.32],
+            },
+          });
+        }
+
+        if (!map.getLayer("netradar-cells-outline")) {
+          map.addLayer({
+            id: "netradar-cells-outline",
+            type: "line",
+            source: "netradar-cells",
+            paint: {
+              "line-color": [
+                "case",
+                ["==", ["get", "selected"], 1],
+                isDarkRef.current ? "#38bdf8" : "#1e1b4b",
+                ["==", ["get", "performance_category"], "weak"],
+                "#e11d48",
+                "#ffffff",
+              ],
+              "line-width": ["case", ["==", ["get", "selected"], 1], 3, 1.6],
+            },
+          });
+        }
+
+        if (!map.getLayer("netradar-area-dots")) {
+          map.addLayer({
+            id: "netradar-area-dots",
+            type: "circle",
+            source: "netradar-points",
+            paint: {
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                1,
+                ["case", ["==", ["get", "selected"], 1], 9, 5.5],
+                6,
+                ["case", ["==", ["get", "selected"], 1], 10, 6.5],
+                12,
+                ["case", ["==", ["get", "selected"], 1], 11.5, 8],
+              ],
+              "circle-color": colorExpr,
+              "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3, 2],
+              "circle-stroke-color": isDarkRef.current ? "#0f172a" : "#ffffff",
+            },
+          });
+        }
+
+        if (mapModeRef.current === "street" && !fellBackRef.current && !map.getLayer("netradar-area-labels")) {
+          const fontStack = isDarkRef.current
+            ? ["Open Sans Bold", "Open Sans Regular"]
+            : ["Noto Sans Bold"];
+          map.addLayer({
+            id: "netradar-area-labels",
+            type: "symbol",
+            source: "netradar-points",
+            minzoom: 5.0,
+            layout: {
+              "text-field": ["get", "short_label"],
+              "text-font": fontStack,
+              "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 11, 11.5],
+              "text-offset": [0, 1.35],
+              "text-anchor": "top",
+            },
+            paint: {
+              "text-color": isDarkRef.current ? "#f8fafc" : "#0f172a",
+              "text-halo-color": isDarkRef.current ? "#020617" : "#ffffff",
+              "text-halo-width": 1.6,
+            },
+          });
+        }
+      };
+
+      const handleAreaSelectClick = (ev: MapLayerMouseEvent) => {
+        const feat = ev.features?.[0];
+        const areaId = feat?.properties?.area_id as string | undefined;
+        if (!areaId) return;
+        const found = areasRef.current.find((a) => a.area_id === areaId);
+        if (found) {
+          skipNextCanvasClickRef.current = true;
+          onSelectRef.current(found);
+        }
+      };
+
+      const showHoverTooltip = (ev: MapLayerMouseEvent) => {
+        map.getCanvas().style.cursor = "pointer";
+        const props = ev.features?.[0]?.properties;
+        if (!props) return;
+        const dl =
+          props.median_download_mbps !== null && props.median_download_mbps !== undefined
+            ? `${Number(props.median_download_mbps).toFixed(1)} Mbps`
+            : "Insufficient samples";
+        const sig =
+          props.median_signal_dbm !== null && props.median_signal_dbm !== undefined
+            ? `${Math.round(Number(props.median_signal_dbm))} dBm`
+            : "Signal N/A";
+        const simLabel = activeOperatorRef.current
+          ? SIM_COLOR_RAMPS[activeOperatorRef.current].name
+          : props.best_operator === "OTHER" && props.carrier_label
+            ? String(props.carrier_label)
+            : props.best_operator && props.best_operator !== "NONE"
+              ? String(props.best_operator)
+              : "—";
+        popup
+          .setLngLat(ev.lngLat)
+          .setHTML(
+            `<div class="text-xs leading-snug">
+              <div class="font-bold">${String(props.display_name || props.area_key)}</div>
+              <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
+                <span><strong>${dl}</strong></span>
+                <span>·</span>
+                <span>${sig}</span>
+                <span>·</span>
+                <span>${activeOperatorRef.current ? "SIM" : "Best"}: <strong>${simLabel}</strong></span>
+              </div>
+              <div class="mt-0.5 text-[10px] opacity-70">${Number(props.measurement_count)} sample(s) · Tap to inspect</div>
+            </div>`
+          )
+          .addTo(map);
+      };
+
+      const hideHoverTooltip = () => {
+        map.getCanvas().style.cursor = "crosshair";
+        popup.remove();
+      };
+
+      map.on("load", () => {
+        map.getCanvas().style.cursor = "crosshair";
+        attachOverlayLayers();
+
+        for (const layerId of ["netradar-cells-fill", "netradar-area-dots", "netradar-zone-mid"]) {
+          map.on("click", layerId, handleAreaSelectClick);
+          map.on("mouseenter", layerId, showHoverTooltip);
+          map.on("mouseleave", layerId, hideHoverTooltip);
+        }
+      });
+
+      map.on("style.load", () => {
+        if (!map.getSource("netradar-cells")) {
+          attachOverlayLayers();
+        }
+      });
+
+      map.on("click", (ev) => {
+        if (skipNextCanvasClickRef.current) {
+          skipNextCanvasClickRef.current = false;
+          return;
+        }
+        let featureLabel: string | undefined;
+        let featureType: string | undefined;
+        try {
+          const candidateLayers = [
+            "nr-poi-schools-labels",
+            "nr-poi-schools-dots",
+            "nr-poi-health-labels",
+            "nr-poi-health-dots",
+            "nr-poi-commerce-labels",
+            "nr-poi-commerce-dots",
+            "poi_r1",
+            "poi_r7",
+            "poi_r20",
+            "poi_transit",
+          ].filter((lid) => Boolean(map.getLayer(lid)));
+          if (candidateLayers.length > 0) {
+            const hits = map.queryRenderedFeatures(ev.point, { layers: candidateLayers });
+            const hit = hits.find((h) => h.properties && (h.properties["name:latin"] || h.properties.name));
+            if (hit?.properties) {
+              featureLabel = String(hit.properties["name:latin"] || hit.properties.name);
+              featureType = formatOsmPoiCategory(String(hit.properties.class || ""));
+            }
+          }
+        } catch {
+          // Ignore feature query failure on raster styles
+        }
+
+        if (onMapClickRef.current) {
+          onMapClickRef.current(ev.lngLat.lat, ev.lngLat.lng, featureLabel, featureType);
+        }
+      });
+
+      map.on("moveend", () => {
+        if (onViewportChangeRef.current) {
+          const c = map.getCenter();
+          onViewportChangeRef.current(c.lat, c.lng);
+        }
+      });
+
+      map.on("error", () => {
+        if (!fellBackRef.current) {
+          fellBackRef.current = true;
+          setBasemapStatus("offline");
+          map.setStyle(buildFallbackStyle(isDarkRef.current));
+        }
+      });
+
+      mapRef.current = map;
     });
-
-    map.addControl(new NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
-
-    const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 12 });
-    hoverPopupRef.current = popup;
-
-    const attachOverlayLayers = () => {
-      mapLoadedRef.current = true;
-      if (!map.getSource("netradar-cells")) {
-        map.addSource("netradar-cells", { type: "geojson", data: areasGeoJsonRef.current });
-      } else {
-        (map.getSource("netradar-cells") as GeoJSONSource).setData(areasGeoJsonRef.current);
-      }
-
-      if (!map.getSource("netradar-points")) {
-        map.addSource("netradar-points", { type: "geojson", data: pointsGeoJsonRef.current });
-      } else {
-        (map.getSource("netradar-points") as GeoJSONSource).setData(pointsGeoJsonRef.current);
-      }
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const colorExpr = buildZoneColorExpression(colorModeRef.current) as any;
-
-      if (!map.getLayer("netradar-zone-outer")) {
-        map.addLayer({
-          id: "netradar-zone-outer",
-          type: "circle",
-          source: "netradar-points",
-          paint: {
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 14, 4.5, 22, 10, 46, 13, 82],
-            "circle-color": colorExpr,
-            "circle-blur": 0.45,
-            "circle-opacity": isDarkRef.current || mapModeRef.current === "satellite" ? 0.34 : 0.25,
-          },
-        });
-      }
-
-      if (!map.getLayer("netradar-zone-mid")) {
-        map.addLayer({
-          id: "netradar-zone-mid",
-          type: "circle",
-          source: "netradar-points",
-          paint: {
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 8, 4.5, 13, 10, 28, 13, 48],
-            "circle-color": colorExpr,
-            "circle-blur": 0.15,
-            "circle-opacity": isDarkRef.current || mapModeRef.current === "satellite" ? 0.48 : 0.38,
-          },
-        });
-      }
-
-      if (!map.getLayer("netradar-cells-fill")) {
-        map.addLayer({
-          id: "netradar-cells-fill",
-          type: "fill",
-          source: "netradar-cells",
-          paint: {
-            "fill-color": colorExpr,
-            "fill-opacity": ["case", ["==", ["get", "selected"], 1], 0.72, 0.48],
-          },
-        });
-      }
-
-      if (!map.getLayer("netradar-cells-outline")) {
-        map.addLayer({
-          id: "netradar-cells-outline",
-          type: "line",
-          source: "netradar-cells",
-          paint: {
-            "line-color": [
-              "case",
-              ["==", ["get", "selected"], 1],
-              isDarkRef.current ? "#38bdf8" : "#312e81",
-              "#ffffff",
-            ],
-            "line-width": ["case", ["==", ["get", "selected"], 1], 3, 1.5],
-          },
-        });
-      }
-
-      if (!map.getLayer("netradar-area-dots")) {
-        map.addLayer({
-          id: "netradar-area-dots",
-          type: "circle",
-          source: "netradar-points",
-          paint: {
-            "circle-radius": [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              1,
-              ["case", ["==", ["get", "selected"], 1], 9, 5.5],
-              6,
-              ["case", ["==", ["get", "selected"], 1], 10, 6.5],
-              12,
-              ["case", ["==", ["get", "selected"], 1], 11, 8],
-            ],
-            "circle-color": colorExpr,
-            "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3, 2],
-            "circle-stroke-color": isDarkRef.current ? "#0f172a" : "#ffffff",
-          },
-        });
-      }
-
-      // Skip symbol glyph layer on satellite/fallback styles where font glyphs aren't loaded.
-      if (mapModeRef.current === "street" && !fellBackRef.current && !map.getLayer("netradar-area-labels")) {
-        const fontStack = isDarkRef.current
-          ? ["Open Sans Bold", "Open Sans Regular"]
-          : ["Noto Sans Bold"];
-        map.addLayer({
-          id: "netradar-area-labels",
-          type: "symbol",
-          source: "netradar-points",
-          minzoom: 4.5,
-          layout: {
-            "text-field": ["get", "short_label"],
-            "text-font": fontStack,
-            "text-size": ["interpolate", ["linear"], ["zoom"], 4.5, 10, 10, 11.5],
-            "text-offset": [0, 1.35],
-            "text-anchor": "top",
-          },
-          paint: {
-            "text-color": isDarkRef.current ? "#f8fafc" : "#0f172a",
-            "text-halo-color": isDarkRef.current ? "#020617" : "#ffffff",
-            "text-halo-width": 1.6,
-          },
-        });
-      }
-    };
-
-    const handleAreaSelectClick = (ev: MapLayerMouseEvent) => {
-      const feat = ev.features?.[0];
-      const areaId = feat?.properties?.area_id as string | undefined;
-      if (!areaId) return;
-      const found = areasRef.current.find((a) => a.area_id === areaId);
-      if (found) {
-        skipNextCanvasClickRef.current = true;
-        onSelectRef.current(found);
-      }
-    };
-
-    const showHoverTooltip = (ev: MapLayerMouseEvent) => {
-      map.getCanvas().style.cursor = "pointer";
-      const props = ev.features?.[0]?.properties;
-      if (!props) return;
-      const dl =
-        props.median_download_mbps !== null && props.median_download_mbps !== undefined
-          ? `${Number(props.median_download_mbps).toFixed(1)} Mbps`
-          : "Insufficient samples";
-      const sig =
-        props.median_signal_dbm !== null && props.median_signal_dbm !== undefined
-          ? `${Math.round(Number(props.median_signal_dbm))} dBm`
-          : "Signal N/A";
-      const best =
-        props.best_operator === "OTHER" && props.carrier_label
-          ? String(props.carrier_label)
-          : props.best_operator && props.best_operator !== "NONE"
-            ? String(props.best_operator)
-            : "—";
-      popup
-        .setLngLat(ev.lngLat)
-        .setHTML(
-          `<div class="text-xs leading-snug">
-            <div class="font-bold">${String(props.display_name || props.area_key)}</div>
-            <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
-              <span><strong>${dl}</strong></span>
-              <span>·</span>
-              <span>${sig}</span>
-              <span>·</span>
-              <span>Best: <strong>${best}</strong></span>
-            </div>
-            <div class="mt-0.5 text-[10px] opacity-70">${Number(props.measurement_count)} sample(s) · Tap to view full details</div>
-          </div>`
-        )
-        .addTo(map);
-    };
-
-    const hideHoverTooltip = () => {
-      map.getCanvas().style.cursor = "crosshair";
-      popup.remove();
-    };
-
-    map.on("load", () => {
-      map.getCanvas().style.cursor = "crosshair";
-      attachOverlayLayers();
-
-      for (const layerId of ["netradar-cells-fill", "netradar-area-dots", "netradar-zone-mid"]) {
-        map.on("click", layerId, handleAreaSelectClick);
-        map.on("mouseenter", layerId, showHoverTooltip);
-        map.on("mouseleave", layerId, hideHoverTooltip);
-      }
-    });
-
-    map.on("style.load", () => {
-      attachOverlayLayers();
-    });
-
-    map.on("moveend", () => {
-      const center = map.getCenter();
-      onViewportChangeRef.current?.(center.lat, center.lng);
-    });
-
-    map.on("click", (ev) => {
-      if (skipNextCanvasClickRef.current) {
-        skipNextCanvasClickRef.current = false;
-        return;
-      }
-      onMapClickRef.current?.(ev.lngLat.lat, ev.lngLat.lng);
-    });
-
-    map.on("error", () => {
-      if (!mapLoadedRef.current && !fellBackRef.current) {
-        fellBackRef.current = true;
-        setBasemapStatus("offline");
-        map.setStyle(buildFallbackStyle(isDarkRef.current), { diff: false });
-      }
-    });
-
-    mapRef.current = map;
-
-    const resizeObserver =
-      typeof ResizeObserver !== "undefined" && containerRef.current
-        ? new ResizeObserver(() => {
-            map.resize();
-          })
-        : null;
-    if (resizeObserver && containerRef.current) {
-      resizeObserver.observe(containerRef.current);
-    }
 
     return () => {
-      resizeObserver?.disconnect();
-      popup.remove();
+      disposed = true;
       userMarkerRef.current?.remove();
       pinMarkerRef.current?.remove();
-      mapLoadedRef.current = false;
-      map.remove();
+      hoverPopupRef.current?.remove();
+      mapRef.current?.remove();
       mapRef.current = null;
+      mapLoadedRef.current = false;
     };
   }, []);
 
-  // Switch basemap seamlessly between Light Liberty (3D buildings/POIs), Dark Matter, and Satellite.
+  // Switch map style on Light/Dark or Street/OSM/Satellite changes
   useEffect(() => {
     const map = mapRef.current;
     const styleKey = `${isDark ? "dark" : "light"}:${mapMode}`;
     if (!map || prevStyleKeyRef.current === styleKey) return;
     prevStyleKeyRef.current = styleKey;
-    map.setStyle(resolveBasemapStyle(isDark, mapMode), { diff: false });
+    fellBackRef.current = false;
+    setBasemapStatus("live");
+    void resolveBasemapStyle(isDark, mapMode).then((nextStyle) => {
+      mapRef.current?.setStyle(nextStyle);
+    });
   }, [isDark, mapMode]);
 
+  // Update GeoJSON sources when areas or active SIM changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
-    (map.getSource("netradar-cells") as GeoJSONSource | undefined)?.setData(areasGeoJson);
-    (map.getSource("netradar-points") as GeoJSONSource | undefined)?.setData(pointsGeoJson);
+    const cellSource = map.getSource("netradar-cells") as GeoJSONSource | undefined;
+    const pointSource = map.getSource("netradar-points") as GeoJSONSource | undefined;
+    cellSource?.setData(areasGeoJson);
+    pointSource?.setData(pointsGeoJson);
   }, [areasGeoJson, pointsGeoJson]);
 
+  // Repaint zone colors whenever Color Mode, Selected SIM, or Dark/Map Mode changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const expr = buildZoneColorExpression(colorMode) as any;
-    for (const circleLayer of ["netradar-zone-outer", "netradar-zone-mid", "netradar-area-dots"]) {
-      if (map.getLayer(circleLayer)) map.setPaintProperty(circleLayer, "circle-color", expr);
+    const expr = buildZoneColorExpression(colorMode, activeOperator) as any;
+    const zoneOpacityOuter = isDark || mapMode !== "street" ? 0.34 : 0.25;
+    const zoneOpacityMid = isDark || mapMode !== "street" ? 0.44 : 0.34;
+    try {
+      if (map.getLayer("netradar-zone-outer")) {
+        map.setPaintProperty("netradar-zone-outer", "circle-color", expr);
+        map.setPaintProperty("netradar-zone-outer", "circle-opacity", zoneOpacityOuter);
+      }
+      if (map.getLayer("netradar-zone-mid")) {
+        map.setPaintProperty("netradar-zone-mid", "circle-color", expr);
+        map.setPaintProperty("netradar-zone-mid", "circle-opacity", zoneOpacityMid);
+      }
+      if (map.getLayer("netradar-cells-fill")) {
+        map.setPaintProperty("netradar-cells-fill", "fill-color", expr);
+      }
+      if (map.getLayer("netradar-area-dots")) {
+        map.setPaintProperty("netradar-area-dots", "circle-color", expr);
+      }
+    } catch {
+      // Style transition in flight; styledata re-applies cleanly
     }
-    if (map.getLayer("netradar-cells-fill")) {
-      map.setPaintProperty("netradar-cells-fill", "fill-color", expr);
-    }
-  }, [colorMode]);
+  }, [activeOperator, colorMode, isDark, mapMode]);
+
+  // Smooth flyTo when selecting cities, villages, campuses, or hubs
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusCenter) return;
+    const targetZoom = focusCenter.zoom ?? 13.5;
+    map.flyTo({
+      center: [focusCenter.lon, focusCenter.lat],
+      zoom: targetZoom,
+      pitch: targetZoom >= 12.5 ? 35 : targetZoom >= 9 ? 18 : 0,
+      duration: 850,
+    });
+  }, [focusCenter]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -611,11 +950,6 @@ export function NetworkMap({
     if (!userMarkerRef.current) {
       userMarkerRef.current = new Marker({ element: createGpsElement() })
         .setLngLat([userLocation.lon, userLocation.lat])
-        .setPopup(
-          new Popup({ offset: 14 }).setHTML(
-            `<div class="text-xs"><strong class="text-sky-600">Your Present Location</strong><div class="text-[11px] opacity-80 mt-0.5">${userLocation.lat.toFixed(4)}, ${userLocation.lon.toFixed(4)}${userLocation.accuracyM ? ` (±${Math.round(userLocation.accuracyM)}m)` : ""}</div></div>`
-          )
-        )
         .addTo(map);
     } else {
       userMarkerRef.current.setLngLat([userLocation.lon, userLocation.lat]);
@@ -639,41 +973,48 @@ export function NetworkMap({
     }
   }, [inspectedLocation]);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !focusCenter) return;
-    map.flyTo({
-      center: [focusCenter.lon, focusCenter.lat],
-      zoom: focusCenter.zoom ?? 14.5,
-      pitch: mapMode === "street" && (focusCenter.zoom ?? 14) >= 13 ? 35 : 0,
-      duration: 500,
-    });
-  }, [focusCenter, mapMode]);
+  const activeRamp = activeOperator ? SIM_COLOR_RAMPS[activeOperator] : null;
 
   return (
-    <div className="relative h-[460px] sm:h-[580px] lg:h-[640px] w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#eaf0f7] dark:bg-slate-900 shadow-sm">
-      <div ref={containerRef} className="h-full w-full min-w-0" />
+    <div className="relative h-full w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 shadow-sm">
+      <div
+        ref={containerRef}
+        className={`h-full w-full ${mapMode === "osm" && isDark ? "brightness-90 contrast-105" : ""}`}
+        aria-label="Global Network Signal Atlas"
+      />
 
-      {/* Top-Left Map Mode Switcher (Google Maps style: Map / Satellite + Status) */}
-      <div className="pointer-events-auto absolute top-3 left-3 flex flex-wrap items-center gap-2 max-w-[calc(100%-60px)]">
-        <div className="inline-flex rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-0.5 text-[11px] font-bold shadow-md backdrop-blur">
+      {/* Top-Left 3-Mode View Switcher */}
+      <div className="pointer-events-auto absolute top-3 left-3 flex flex-wrap items-center gap-2 pr-14">
+        <div className="inline-flex rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 p-1 text-[10px] sm:text-[11px] font-bold shadow-md backdrop-blur">
           <button
             type="button"
             onClick={() => setMapMode("street")}
             aria-pressed={mapMode === "street"}
-            className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+            className={`rounded-lg px-2 sm:px-2.5 py-1 cursor-pointer transition ${
               mapMode === "street"
                 ? "bg-sky-600 text-white shadow-2xs"
                 : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
           >
-            Street Map
+            3D Modern
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapMode("osm")}
+            aria-pressed={mapMode === "osm"}
+            className={`rounded-lg px-2 sm:px-2.5 py-1 cursor-pointer transition ${
+              mapMode === "osm"
+                ? "bg-sky-600 text-white shadow-2xs"
+                : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            OSM All Details
           </button>
           <button
             type="button"
             onClick={() => setMapMode("satellite")}
             aria-pressed={mapMode === "satellite"}
-            className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+            className={`rounded-lg px-2 sm:px-2.5 py-1 cursor-pointer transition ${
               mapMode === "satellite"
                 ? "bg-sky-600 text-white shadow-2xs"
                 : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -683,46 +1024,31 @@ export function NetworkMap({
           </button>
         </div>
 
-        <span className="hidden sm:inline-flex items-center rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 shadow-xs backdrop-blur">
+        <span className="hidden md:inline-flex items-center rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 shadow-xs backdrop-blur">
           {basemapStatus === "live"
             ? mapMode === "satellite"
-              ? "Satellite Earth + Labels · Tap any village or building"
-              : "OpenStreetMap 3D Buildings, Villages & Streets · Tap anywhere"
+              ? "Satellite + Hybrid Labels"
+              : mapMode === "osm"
+                ? "Full OSM · Every shop, school, college & road"
+                : "3D Buildings, Schools, Colleges, Hospitals & Villages"
             : "Offline Global Grid"}
         </span>
       </div>
 
-      {/* Floating Legend */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 max-w-[295px] rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 p-3 text-[11px] text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
-        <div className="font-bold text-slate-900 dark:text-white mb-1.5 flex items-center justify-between gap-2">
-          <span>{colorMode === "operator" ? "Operator Color Zones" : "Signal Zone Speed Grade"}</span>
-          <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">Live Atlas</span>
+      {/* Dynamic SIM-Aware Floating Legend */}
+      <div className="pointer-events-auto absolute bottom-3 left-3 max-w-[320px] rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/92 p-3 text-[11px] text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
+        <div className="font-extrabold text-slate-900 dark:text-white mb-1.5 flex items-center justify-between gap-2">
+          <span>
+            {colorMode === "performance"
+              ? "Speed Grade Zones"
+              : activeRamp
+                ? `${activeRamp.name} Network Color Zones`
+                : "All SIMs — Dominant Carrier"}
+          </span>
+          <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">Live Zones</span>
         </div>
 
-        {colorMode === "operator" ? (
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
-              <span>Jio Zone</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-600" />
-              <span>Airtel Zone</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-violet-600" />
-              <span>Vi Zone</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
-              <span>BSNL Zone</span>
-            </div>
-            <div className="flex items-center gap-1.5 col-span-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
-              <span>Global Carrier Zone</span>
-            </div>
-          </div>
-        ) : (
+        {colorMode === "performance" ? (
           <div className="grid grid-cols-2 gap-x-3 gap-y-1">
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
@@ -730,25 +1056,76 @@ export function NetworkMap({
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" />
-              <span>Moderate</span>
+              <span>Moderate (4G)</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" />
-              <span>Weak (5+ tests)</span>
+              <span>Weak Signal</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-sm bg-slate-500" />
               <span>Low samples</span>
             </div>
           </div>
+        ) : activeRamp ? (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeRamp.strong }} />
+              <span>Strong {activeRamp.name} (5G / Fast)</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeRamp.moderate }} />
+              <span>Good {activeRamp.name} (4G Everyday)</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 rounded-full border border-rose-500"
+                style={{ backgroundColor: activeRamp.weak }}
+              />
+              <span>Weak {activeRamp.name} (Low bars / Slow)</span>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
+              <span>Jio Best</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-600" />
+              <span>Airtel Best</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-violet-600" />
+              <span>Vi Best</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
+              <span>BSNL Best</span>
+            </div>
+            <div className="flex items-center gap-1.5 col-span-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
+              <span>Global Carrier Zone</span>
+            </div>
+          </div>
         )}
 
-        <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center gap-3 text-[10px] text-slate-500 dark:text-slate-400">
+        <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
+          {mapMode === "street" && !isDark && (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-amber-600" /> Schools/Colleges
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-rose-600" /> Hospitals
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-600" /> Shops/Malls
+              </span>
+            </>
+          )}
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-sky-600" /> Present GPS
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#ea4335]" /> Picked Place
+            <span className="h-2 w-2 rounded-full bg-[#ea4335]" /> Selected Spot
           </span>
         </div>
       </div>
