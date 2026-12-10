@@ -12,24 +12,27 @@ import {
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
+import { useTheme } from "../hooks/useTheme";
 import type { AreaSummary } from "../types/netradar";
 
-const DEFAULT_CARTO_VOYAGER_STYLE =
+const CARTO_VOYAGER_LIGHT_STYLE =
   "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json";
+const CARTO_DARK_MATTER_STYLE =
+  "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 
-const INDIA_CITIES = {
+const GLOBAL_CITY_MARKERS = {
   type: "FeatureCollection" as const,
   features: [
     { name: "Bengaluru", coords: [77.5946, 12.9716] },
     { name: "Mumbai", coords: [72.8777, 19.076] },
     { name: "New Delhi", coords: [77.209, 28.6139] },
-    { name: "Hyderabad", coords: [78.4867, 17.385] },
-    { name: "Chennai", coords: [80.2707, 13.0827] },
-    { name: "Pune", coords: [73.8567, 18.5204] },
-    { name: "Kolkata", coords: [88.3639, 22.5726] },
-    { name: "Ahmedabad", coords: [72.5714, 23.0225] },
-    { name: "Jaipur", coords: [75.7873, 26.9124] },
-    { name: "Kochi", coords: [76.2673, 9.9312] },
+    { name: "London", coords: [-0.1278, 51.5074] },
+    { name: "New York", coords: [-73.984, 40.7549] },
+    { name: "Tokyo", coords: [139.7004, 35.6595] },
+    { name: "Singapore", coords: [103.8607, 1.2834] },
+    { name: "Dubai", coords: [55.2744, 25.1972] },
+    { name: "Sydney", coords: [151.2093, -33.8688] },
+    { name: "São Paulo", coords: [-46.6559, -23.5614] },
   ].map((c) => ({
     type: "Feature" as const,
     properties: { name: c.name },
@@ -39,28 +42,28 @@ const INDIA_CITIES = {
 
 function buildOfflineGridGeoJson() {
   const features = [];
-  for (let lat = 6; lat <= 38; lat += 2) {
+  for (let lat = -60; lat <= 75; lat += 15) {
     features.push({
       type: "Feature" as const,
       properties: {},
       geometry: {
         type: "LineString" as const,
         coordinates: [
-          [66, lat],
-          [98, lat],
+          [-170, lat],
+          [170, lat],
         ],
       },
     });
   }
-  for (let lon = 68; lon <= 98; lon += 2) {
+  for (let lon = -150; lon <= 150; lon += 30) {
     features.push({
       type: "Feature" as const,
       properties: {},
       geometry: {
         type: "LineString" as const,
         coordinates: [
-          [lon, 6],
-          [lon, 38],
+          [lon, -70],
+          [lon, 75],
         ],
       },
     });
@@ -68,10 +71,10 @@ function buildOfflineGridGeoJson() {
   return { type: "FeatureCollection" as const, features };
 }
 
-function buildFallbackStyle(): StyleSpecification {
+function buildFallbackStyle(isDark: boolean): StyleSpecification {
   return {
     version: 8,
-    name: "netradar-offline-grid",
+    name: isDark ? "netradar-offline-dark" : "netradar-offline-light",
     sources: {
       graticule: {
         type: "geojson",
@@ -79,21 +82,21 @@ function buildFallbackStyle(): StyleSpecification {
       },
       cities: {
         type: "geojson",
-        data: INDIA_CITIES,
+        data: GLOBAL_CITY_MARKERS,
       },
     },
     layers: [
       {
         id: "bg",
         type: "background",
-        paint: { "background-color": "#eaf0f7" },
+        paint: { "background-color": isDark ? "#081226" : "#eaf0f7" },
       },
       {
         id: "graticule-lines",
         type: "line",
         source: "graticule",
         paint: {
-          "line-color": "#cbd5e1",
+          "line-color": isDark ? "#1e293b" : "#cbd5e1",
           "line-width": 1,
         },
       },
@@ -105,7 +108,7 @@ function buildFallbackStyle(): StyleSpecification {
           "circle-radius": 4,
           "circle-color": "#0284c7",
           "circle-stroke-width": 1.5,
-          "circle-stroke-color": "#ffffff",
+          "circle-stroke-color": isDark ? "#0f172a" : "#ffffff",
         },
       },
     ],
@@ -145,7 +148,7 @@ function createPinElement(): HTMLDivElement {
   return wrap;
 }
 
-function buildPolygonColorExpression(colorMode: "performance" | "operator") {
+function buildZoneColorExpression(colorMode: "performance" | "operator") {
   if (colorMode === "operator") {
     return [
       "match",
@@ -158,6 +161,8 @@ function buildPolygonColorExpression(colorMode: "performance" | "operator") {
       "#7c3aed",
       "BSNL",
       "#0d9488",
+      "OTHER",
+      "#6366f1",
       "#64748b",
     ];
   }
@@ -184,6 +189,7 @@ export function NetworkMap({
   onSelectArea,
   onMapClick,
 }: NetworkMapProps) {
+  const { isDark } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const hoverPopupRef = useRef<Popup | null>(null);
@@ -194,6 +200,8 @@ export function NetworkMap({
   const onSelectRef = useRef(onSelectArea);
   const onMapClickRef = useRef(onMapClick);
   const colorModeRef = useRef(colorMode);
+  const isDarkRef = useRef(isDark);
+  const prevThemeRef = useRef<boolean>(isDark);
   const mapLoadedRef = useRef(false);
   const fellBackRef = useRef(false);
   const skipNextCanvasClickRef = useRef(false);
@@ -204,6 +212,7 @@ export function NetworkMap({
   onSelectRef.current = onSelectArea;
   onMapClickRef.current = onMapClick;
   colorModeRef.current = colorMode;
+  isDarkRef.current = isDark;
 
   const areasGeoJson = useMemo(
     () => ({
@@ -219,6 +228,7 @@ export function NetworkMap({
           confidence_category: area.confidence_category,
           measurement_count: area.measurement_count,
           best_operator: area.best_operator || "NONE",
+          carrier_label: area.carrier_label || "",
           median_download_mbps: area.median_download_mbps,
           median_signal_dbm: area.median_signal_dbm,
           selected: area.area_id === selectedAreaId ? 1 : 0,
@@ -245,6 +255,7 @@ export function NetworkMap({
             short_label: `${shortName} · ${speedTag}`,
             performance_category: area.performance_category,
             best_operator: area.best_operator || "NONE",
+            carrier_label: area.carrier_label || "",
             median_download_mbps: area.median_download_mbps,
             median_signal_dbm: area.median_signal_dbm,
             measurement_count: area.measurement_count,
@@ -277,19 +288,21 @@ export function NetworkMap({
 
     const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL?.trim();
     const useLiveStyle = typeof navigator !== "undefined" ? navigator.onLine : true;
+    const defaultVectorStyle = isDarkRef.current ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_LIGHT_STYLE;
     const initialStyle = useLiveStyle
-      ? configuredStyle || DEFAULT_CARTO_VOYAGER_STYLE
-      : buildFallbackStyle();
+      ? configuredStyle || defaultVectorStyle
+      : buildFallbackStyle(isDarkRef.current);
 
     if (!useLiveStyle) {
+      fellBackRef.current = true;
       setBasemapStatus("offline");
     }
 
     const map = new MapLibreMap({
       container: containerRef.current,
       style: initialStyle,
-      center: [78.5, 20.5],
-      zoom: 4.5,
+      center: [45, 22],
+      zoom: 1.85,
       attributionControl: false,
     });
 
@@ -323,7 +336,37 @@ export function NetworkMap({
       }
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const colorExpr = buildPolygonColorExpression(colorModeRef.current) as any;
+      const colorExpr = buildZoneColorExpression(colorModeRef.current) as any;
+
+      // Soft outer regional coverage color zone
+      if (!map.getLayer("netradar-zone-outer")) {
+        map.addLayer({
+          id: "netradar-zone-outer",
+          type: "circle",
+          source: "netradar-points",
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 14, 4.5, 22, 10, 46, 13, 82],
+            "circle-color": colorExpr,
+            "circle-blur": 0.45,
+            "circle-opacity": isDarkRef.current ? 0.34 : 0.26,
+          },
+        });
+      }
+
+      // Inner crisp signal coverage zone
+      if (!map.getLayer("netradar-zone-mid")) {
+        map.addLayer({
+          id: "netradar-zone-mid",
+          type: "circle",
+          source: "netradar-points",
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 8, 4.5, 13, 10, 28, 13, 48],
+            "circle-color": colorExpr,
+            "circle-blur": 0.15,
+            "circle-opacity": isDarkRef.current ? 0.48 : 0.38,
+          },
+        });
+      }
 
       if (!map.getLayer("netradar-cells-fill")) {
         map.addLayer({
@@ -332,7 +375,7 @@ export function NetworkMap({
           source: "netradar-cells",
           paint: {
             "fill-color": colorExpr,
-            "fill-opacity": ["case", ["==", ["get", "selected"], 1], 0.65, 0.42],
+            "fill-opacity": ["case", ["==", ["get", "selected"], 1], 0.72, 0.48],
           },
         });
       }
@@ -343,21 +386,13 @@ export function NetworkMap({
           type: "line",
           source: "netradar-cells",
           paint: {
-            "line-color": ["case", ["==", ["get", "selected"], 1], "#312e81", "#ffffff"],
+            "line-color": [
+              "case",
+              ["==", ["get", "selected"], 1],
+              isDarkRef.current ? "#38bdf8" : "#312e81",
+              isDarkRef.current ? "#0f172a" : "#ffffff",
+            ],
             "line-width": ["case", ["==", ["get", "selected"], 1], 3, 1.5],
-          },
-        });
-      }
-
-      if (!map.getLayer("netradar-area-halo")) {
-        map.addLayer({
-          id: "netradar-area-halo",
-          type: "circle",
-          source: "netradar-points",
-          paint: {
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 11, 10, 15, 14, 12],
-            "circle-color": colorExpr,
-            "circle-opacity": 0.22,
           },
         });
       }
@@ -369,14 +404,19 @@ export function NetworkMap({
           source: "netradar-points",
           paint: {
             "circle-radius": [
-              "case",
-              ["==", ["get", "selected"], 1],
-              8,
-              ["interpolate", ["linear"], ["zoom"], 4, 6, 12, 7],
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              1,
+              ["case", ["==", ["get", "selected"], 1], 9, 5.5],
+              6,
+              ["case", ["==", ["get", "selected"], 1], 10, 6.5],
+              12,
+              ["case", ["==", ["get", "selected"], 1], 11, 8],
             ],
             "circle-color": colorExpr,
             "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3, 2],
-            "circle-stroke-color": "#ffffff",
+            "circle-stroke-color": isDarkRef.current ? "#0f172a" : "#ffffff",
           },
         });
       }
@@ -386,17 +426,17 @@ export function NetworkMap({
           id: "netradar-area-labels",
           type: "symbol",
           source: "netradar-points",
-          minzoom: 8.5,
+          minzoom: 3.5,
           layout: {
             "text-field": ["get", "short_label"],
-            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-size": 11,
+            "text-font": ["Open Sans Bold", "Open Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 3.5, 10, 10, 11.5],
             "text-offset": [0, 1.35],
             "text-anchor": "top",
           },
           paint: {
-            "text-color": "#0f172a",
-            "text-halo-color": "#ffffff",
+            "text-color": isDarkRef.current ? "#f8fafc" : "#0f172a",
+            "text-halo-color": isDarkRef.current ? "#020617" : "#ffffff",
             "text-halo-width": 1.6,
           },
         });
@@ -426,20 +466,25 @@ export function NetworkMap({
         props.median_signal_dbm !== null && props.median_signal_dbm !== undefined
           ? `${Math.round(Number(props.median_signal_dbm))} dBm`
           : "Signal N/A";
-      const best = props.best_operator && props.best_operator !== "NONE" ? props.best_operator : "—";
+      const best =
+        props.best_operator === "OTHER" && props.carrier_label
+          ? String(props.carrier_label)
+          : props.best_operator && props.best_operator !== "NONE"
+            ? String(props.best_operator)
+            : "—";
       popup
         .setLngLat(ev.lngLat)
         .setHTML(
           `<div class="text-xs leading-snug">
-            <div class="font-bold text-slate-900">${String(props.display_name || props.area_key)}</div>
-            <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-600">
+            <div class="font-bold">${String(props.display_name || props.area_key)}</div>
+            <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
               <span><strong>${dl}</strong></span>
               <span>·</span>
               <span>${sig}</span>
               <span>·</span>
               <span>Best: <strong>${best}</strong></span>
             </div>
-            <div class="mt-0.5 text-[10px] text-slate-400">${Number(props.measurement_count)} sample(s) · Click for all operators</div>
+            <div class="mt-0.5 text-[10px] opacity-70">${Number(props.measurement_count)} sample(s) · Click for full details</div>
           </div>`
         )
         .addTo(map);
@@ -454,7 +499,11 @@ export function NetworkMap({
       map.getCanvas().style.cursor = "crosshair";
       attachOverlayLayers();
 
-      for (const layerId of ["netradar-cells-fill", "netradar-area-dots", "netradar-area-halo"]) {
+      for (const layerId of [
+        "netradar-cells-fill",
+        "netradar-area-dots",
+        "netradar-zone-mid",
+      ]) {
         map.on("click", layerId, handleAreaSelectClick);
         map.on("mouseenter", layerId, showHoverTooltip);
         map.on("mouseleave", layerId, hideHoverTooltip);
@@ -462,9 +511,7 @@ export function NetworkMap({
     });
 
     map.on("style.load", () => {
-      if (fellBackRef.current) {
-        attachOverlayLayers();
-      }
+      attachOverlayLayers();
     });
 
     map.on("click", (ev) => {
@@ -479,7 +526,7 @@ export function NetworkMap({
       if (!mapLoadedRef.current && !fellBackRef.current) {
         fellBackRef.current = true;
         setBasemapStatus("offline");
-        map.setStyle(buildFallbackStyle());
+        map.setStyle(buildFallbackStyle(isDarkRef.current));
       }
     });
 
@@ -506,6 +553,19 @@ export function NetworkMap({
     };
   }, []);
 
+  // Switch basemap seamlessly when Light / Dark mode toggles.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || prevThemeRef.current === isDark) return;
+    prevThemeRef.current = isDark;
+    const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL?.trim();
+    if (fellBackRef.current) {
+      map.setStyle(buildFallbackStyle(isDark), { diff: false });
+    } else if (!configuredStyle) {
+      map.setStyle(isDark ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_LIGHT_STYLE, { diff: false });
+    }
+  }, [isDark]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
@@ -517,10 +577,13 @@ export function NetworkMap({
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const expr = buildPolygonColorExpression(colorMode) as any;
-    if (map.getLayer("netradar-cells-fill")) map.setPaintProperty("netradar-cells-fill", "fill-color", expr);
-    if (map.getLayer("netradar-area-halo")) map.setPaintProperty("netradar-area-halo", "circle-color", expr);
-    if (map.getLayer("netradar-area-dots")) map.setPaintProperty("netradar-area-dots", "circle-color", expr);
+    const expr = buildZoneColorExpression(colorMode) as any;
+    for (const circleLayer of ["netradar-zone-outer", "netradar-zone-mid", "netradar-area-dots"]) {
+      if (map.getLayer(circleLayer)) map.setPaintProperty(circleLayer, "circle-color", expr);
+    }
+    if (map.getLayer("netradar-cells-fill")) {
+      map.setPaintProperty("netradar-cells-fill", "fill-color", expr);
+    }
   }, [colorMode]);
 
   useEffect(() => {
@@ -536,7 +599,7 @@ export function NetworkMap({
         .setLngLat([userLocation.lon, userLocation.lat])
         .setPopup(
           new Popup({ offset: 14 }).setHTML(
-            `<div class="text-xs"><strong class="text-sky-700">Your Present Location</strong><div class="text-[11px] text-slate-600 mt-0.5">${userLocation.lat.toFixed(4)}, ${userLocation.lon.toFixed(4)}${userLocation.accuracyM ? ` (±${Math.round(userLocation.accuracyM)}m)` : ""}</div></div>`
+            `<div class="text-xs"><strong class="text-sky-600">Your Present Location</strong><div class="text-[11px] opacity-80 mt-0.5">${userLocation.lat.toFixed(4)}, ${userLocation.lon.toFixed(4)}${userLocation.accuracyM ? ` (±${Math.round(userLocation.accuracyM)}m)` : ""}</div></div>`
           )
         )
         .addTo(map);
@@ -567,51 +630,57 @@ export function NetworkMap({
     if (!map || !focusCenter) return;
     map.flyTo({
       center: [focusCenter.lon, focusCenter.lat],
-      zoom: focusCenter.zoom ?? 13.2,
-      duration: 650,
+      zoom: focusCenter.zoom ?? 13.0,
+      duration: 450,
     });
   }, [focusCenter]);
 
   return (
-    <div className="relative h-[440px] sm:h-[560px] w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-[#eaf0f7] shadow-sm">
+    <div className="relative h-[390px] sm:h-[520px] lg:h-[580px] w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#eaf0f7] dark:bg-slate-900 shadow-sm">
       <div ref={containerRef} className="h-full w-full min-w-0" />
 
       {/* Map status chip */}
-      <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-60px)] truncate rounded-full border border-slate-200/90 bg-white/95 px-3 py-1 text-[11px] font-medium text-slate-700 shadow-xs backdrop-blur">
+      <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-60px)] truncate rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 shadow-xs backdrop-blur">
         {basemapStatus === "vector" ? (
           <>
-            <span className="sm:hidden">CARTO Map · Tap map or cell</span>
-            <span className="hidden sm:inline">CARTO Voyager Street Atlas · Click any cell or street to inspect signal</span>
+            <span className="sm:hidden">Global CARTO Map · Tap any place</span>
+            <span className="hidden sm:inline">
+              Global Street Atlas ({isDark ? "Dark" : "Daylight"}) · Click any colored zone or place to inspect
+            </span>
           </>
         ) : (
-          "Offline Reference Grid · Cached cell overlays active"
+          "Offline Global Grid · Cached zone overlays active"
         )}
       </div>
 
       {/* Floating Legend */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 max-w-[290px] rounded-xl border border-slate-200/90 bg-white/95 p-3 text-[11px] text-slate-700 shadow-lg backdrop-blur">
-        <div className="font-bold text-slate-900 mb-1.5 flex items-center justify-between gap-2">
-          <span>{colorMode === "operator" ? "Winning Operator Layer" : "Cell Speed Grade"}</span>
-          <span className="text-[10px] font-normal text-slate-500">500m cells</span>
+      <div className="pointer-events-auto absolute bottom-3 left-3 max-w-[295px] rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 p-3 text-[11px] text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
+        <div className="font-bold text-slate-900 dark:text-white mb-1.5 flex items-center justify-between gap-2">
+          <span>{colorMode === "operator" ? "Operator Color Zones" : "Signal Zone Speed Grade"}</span>
+          <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">Global Atlas</span>
         </div>
 
         {colorMode === "operator" ? (
           <div className="grid grid-cols-2 gap-x-3 gap-y-1">
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
-              <span>Jio Best</span>
+              <span>Jio Zone</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-rose-600" />
-              <span>Airtel Best</span>
+              <span>Airtel Zone</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-violet-600" />
-              <span>Vi Best</span>
+              <span>Vi Zone</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
-              <span>BSNL Best</span>
+              <span>BSNL Zone</span>
+            </div>
+            <div className="flex items-center gap-1.5 col-span-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
+              <span>Global Regional Carrier Zone</span>
             </div>
           </div>
         ) : (
@@ -635,12 +704,12 @@ export function NetworkMap({
           </div>
         )}
 
-        <div className="mt-2 pt-2 border-t border-slate-200/80 flex items-center gap-3 text-[10px] text-slate-500">
+        <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center gap-3 text-[10px] text-slate-500 dark:text-slate-400">
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-sky-600" /> Present GPS
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-indigo-600" /> Inspected Pin
+            <span className="h-2 w-2 rounded-full bg-indigo-600" /> Picked Pin
           </span>
         </div>
       </div>

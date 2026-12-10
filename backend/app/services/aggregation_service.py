@@ -90,6 +90,7 @@ def summarize_area_measurements(
 
     best_operator: OperatorEnum | None = None
     best_score: tuple[float, float] | None = None
+    carrier_label: str | None = None
     if not suppressed:
         for op_name, op_items in by_op.items():
             if len(op_items) < settings.min_samples_for_area_display:
@@ -102,6 +103,20 @@ def summarize_area_measurements(
             if best_score is None or score > best_score:
                 best_score = score
                 best_operator = OperatorEnum(op_name)
+
+        if best_operator == OperatorEnum.OTHER:
+            other_labels: dict[str, list[float]] = defaultdict(list)
+            for item in by_op.get("OTHER", []):
+                meta = item.device_metadata or {}
+                lbl = meta.get("carrier_label")
+                if isinstance(lbl, str) and lbl.strip() and item.download_mbps is not None:
+                    other_labels[lbl.strip()].append(float(item.download_mbps))
+            if other_labels:
+                best_lbl = max(
+                    other_labels.items(),
+                    key=lambda kv: statistics.median(kv[1]),
+                )[0]
+                carrier_label = best_lbl
 
     cell_spec = GridCellSpec(
         area_key=area.area_key,
@@ -138,6 +153,7 @@ def summarize_area_measurements(
         median_signal_dbm=None if suppressed else med_signal,
         signal_quality=None if suppressed else sig_quality,
         best_operator=best_operator,
+        carrier_label=carrier_label,
         operators_available=operators_available,
         performance_category=perf_cat,
         confidence_category=conf_cat if not suppressed else ConfidenceCategoryEnum.INSUFFICIENT,

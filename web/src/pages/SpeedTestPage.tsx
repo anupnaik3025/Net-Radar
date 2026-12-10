@@ -142,22 +142,22 @@ export function SpeedTestPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
           Live Authorized Speed &amp; Latency Test
         </h1>
-        <p className="text-sm text-slate-600 mt-0.5">
+        <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
           Measures actual round-trip latency, HTTP download throughput, and upload payload timing against NetRadar&apos;s backend.
         </p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
         {/* Left Control Form */}
-        <section className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
-          <h2 className="text-sm font-bold text-slate-900">1. Active SIM &amp; Location Setup</h2>
+        <section className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-4">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">1. Active SIM &amp; Location Setup</h2>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs">
-              <span className="font-semibold text-slate-700">Active Operator (SIM / Carrier)</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Active Operator (SIM / Carrier)</span>
               <select
                 aria-label="Mobile operator"
                 value={operator}
@@ -166,23 +166,23 @@ export function SpeedTestPage() {
                   setOperator(op);
                   void updatePreferences({ preferredOperator: op });
                 }}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 <option value="JIO">Jio</option>
                 <option value="AIRTEL">Airtel</option>
                 <option value="VI">Vi (Vodafone Idea)</option>
                 <option value="BSNL">BSNL</option>
-                <option value="OTHER">Other / Wi-Fi ISP</option>
+                <option value="OTHER">Global Carrier / Wi-Fi ISP</option>
               </select>
             </label>
 
             <label className="block text-xs">
-              <span className="font-semibold text-slate-700">Network Band</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Network Band</span>
               <select
                 aria-label="Network technology"
                 value={networkType}
                 onChange={(e) => setNetworkType(e.target.value as NetworkType)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 <option value="5G">5G</option>
                 <option value="4G">4G LTE</option>
@@ -194,7 +194,7 @@ export function SpeedTestPage() {
           </div>
 
           <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-slate-700 block">Pick Test Location</span>
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">Pick Test Location</span>
             <LocationSearchInput
               initialQuery={locationLabel}
               onSelectLocation={(loc) => {
@@ -208,21 +208,21 @@ export function SpeedTestPage() {
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <label>
-              <span className="font-semibold text-slate-700">Latitude</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Latitude</span>
               <input
                 type="text"
                 value={latInput}
                 onChange={(e) => setLatInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono text-xs text-slate-800 dark:text-slate-100"
               />
             </label>
             <label>
-              <span className="font-semibold text-slate-700">Longitude</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Longitude</span>
               <input
                 type="text"
                 value={lonInput}
                 onChange={(e) => setLonInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono text-xs text-slate-800 dark:text-slate-100"
               />
             </label>
           </div>
@@ -230,14 +230,14 @@ export function SpeedTestPage() {
           <button
             type="button"
             onClick={() => void captureGps()}
-            className="w-full rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100"
+            className="w-full rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 px-3 py-2 text-xs font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60"
           >
             Use My Present Browser GPS
           </button>
 
-          {locationMessage && <div className="text-[11px] font-medium text-sky-700">{locationMessage}</div>}
+          {locationMessage && <div className="text-[11px] font-medium text-sky-700 dark:text-sky-300">{locationMessage}</div>}
 
-          <div className="space-y-2 border-t border-slate-200 pt-3 text-xs text-slate-600">
+          <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3 text-xs text-slate-600 dark:text-slate-300">
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
@@ -259,8 +259,8 @@ export function SpeedTestPage() {
           </div>
 
           {netConn && (netConn.effectiveType || netConn.downlink || netConn.rtt) && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 flex items-center justify-between">
-              <span className="font-semibold text-slate-700">Browser Connection Hint</span>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-[11px] text-slate-600 dark:text-slate-300 flex items-center justify-between">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Browser Connection Hint</span>
               <span className="font-mono">
                 {netConn.effectiveType?.toUpperCase() || "—"} · ~{netConn.downlink ?? "—"} Mbps · RTT {netConn.rtt ?? "—"} ms
               </span>
@@ -280,7 +280,7 @@ export function SpeedTestPage() {
               <button
                 type="button"
                 onClick={() => abortRef.current?.abort()}
-                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 px-4 py-2.5 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
               >
                 Cancel
               </button>
@@ -288,25 +288,25 @@ export function SpeedTestPage() {
           </div>
 
           {submitNotice && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-medium text-sky-900">
+            <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 p-3 text-xs font-medium text-sky-900 dark:text-sky-200">
               {submitNotice}
             </div>
           )}
         </section>
 
         {/* Right Telemetry Gauge */}
-        <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-5">
+        <section className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-5">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">2. Live Telemetry Progress</h2>
-              <p className="text-xs text-slate-500">Testing area: {locationLabel}</p>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">2. Live Telemetry Progress</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Testing area: {locationLabel}</p>
             </div>
-            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold uppercase text-slate-700">
+            <span className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-mono text-xs font-semibold uppercase text-slate-700 dark:text-slate-200">
               {progress.phase} · {progress.percent}%
             </span>
           </div>
 
-          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 border border-slate-200">
+          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
             <div
               className="h-full bg-gradient-to-r from-sky-500 to-indigo-600 transition-all duration-200"
               style={{ width: `${progress.percent}%` }}
@@ -314,64 +314,64 @@ export function SpeedTestPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="text-xs font-semibold text-slate-500">Download Speed</div>
-              <div className="mt-1 text-3xl font-extrabold text-emerald-600">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Download Speed</div>
+              <div className="mt-1 text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">
                 {progress.downloadMbps !== null ? progress.downloadMbps.toFixed(1) : "—"}
-                <span className="ml-1 text-sm font-semibold text-slate-500">Mbps</span>
+                <span className="ml-1 text-sm font-semibold text-slate-500 dark:text-slate-400">Mbps</span>
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="text-xs font-semibold text-slate-500">Upload Speed</div>
-              <div className="mt-1 text-3xl font-extrabold text-sky-600">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Upload Speed</div>
+              <div className="mt-1 text-3xl font-extrabold text-sky-600 dark:text-sky-400">
                 {progress.uploadMbps !== null ? progress.uploadMbps.toFixed(1) : "—"}
-                <span className="ml-1 text-sm font-semibold text-slate-500">Mbps</span>
+                <span className="ml-1 text-sm font-semibold text-slate-500 dark:text-slate-400">Mbps</span>
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="text-xs font-semibold text-slate-500">Round-Trip Ping</div>
-              <div className="mt-1 text-2xl font-extrabold text-slate-900">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Round-Trip Ping</div>
+              <div className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">
                 {progress.pingMs !== null ? `${progress.pingMs.toFixed(1)} ms` : "—"}
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-              <div className="text-xs font-semibold text-slate-500">Latency Jitter</div>
-              <div className="mt-1 text-2xl font-extrabold text-slate-900">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4">
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Latency Jitter</div>
+              <div className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">
                 {progress.jitterMs !== null ? `${progress.jitterMs.toFixed(1)} ms` : "—"}
               </div>
             </div>
           </div>
 
           {progress.errorMessage && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
+            <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 p-3 text-xs font-medium text-rose-800 dark:text-rose-200">
               Test error: {progress.errorMessage}
             </div>
           )}
 
           {/* Local IndexedDB Recent Runs */}
-          <div className="pt-2 border-t border-slate-200 space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Your Browser Speed Tests ({localRecords.length})
             </h3>
             {localRecords.length === 0 ? (
-              <p className="text-xs text-slate-500">No speed tests recorded on this browser yet.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No speed tests recorded on this browser yet.</p>
             ) : (
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {localRecords.slice(0, 6).map((rec) => (
                   <div
                     key={rec.client_measurement_id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 px-3 py-2 text-xs"
                   >
                     <div className="flex items-center gap-2">
                       <OperatorBadge operator={rec.payload.operator} compact />
-                      <span className="font-mono font-semibold text-slate-600">{rec.payload.network_type}</span>
-                      <span className="font-bold text-slate-900">
+                      <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">{rec.payload.network_type}</span>
+                      <span className="font-bold text-slate-900 dark:text-white">
                         {rec.payload.download_mbps?.toFixed(1) ?? "—"} / {rec.payload.upload_mbps?.toFixed(1) ?? "—"} Mbps
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <SourceDatasetBadge badge="measured" />
-                      <span className="text-[11px] font-semibold text-emerald-700 capitalize">
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 capitalize">
                         {rec.sync_status}
                       </span>
                     </div>

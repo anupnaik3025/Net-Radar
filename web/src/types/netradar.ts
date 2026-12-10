@@ -107,6 +107,7 @@ export interface AreaSummary {
   median_signal_dbm?: number | null;
   signal_quality?: "excellent" | "good" | "fair" | "poor" | null;
   best_operator?: Operator | null;
+  carrier_label?: string | null;
   operators_available?: string[];
   performance_category: PerformanceCategory;
   confidence_category: ConfidenceCategory;
@@ -145,9 +146,24 @@ export interface OperatorComparisonEntry {
   freshness_label: string;
 }
 
+export interface RegionalCarrierEntry {
+  carrier_name: string;
+  measurement_count: number;
+  median_download_mbps: number | null;
+  median_upload_mbps: number | null;
+  median_ping_ms: number | null;
+  median_jitter_ms: number | null;
+  median_signal_dbm?: number | null;
+  signal_quality?: "excellent" | "good" | "fair" | "poor" | null;
+  network_distribution: Record<string, number>;
+  performance_category: PerformanceCategory;
+  source_badge: string;
+}
+
 export interface AreaDetailResponse {
   area: AreaSummary;
   operators: OperatorComparisonEntry[];
+  regional_carriers?: RegionalCarrierEntry[];
   recent_reports_count: number;
   methodology_disclaimer: string;
 }
@@ -271,8 +287,10 @@ export interface AreaLookupResponse {
   exact_match: boolean;
   area: AreaSummary | null;
   operators: OperatorComparisonEntry[];
+  regional_carriers?: RegionalCarrierEntry[];
   best_operator: Operator | null;
   nearby_areas: NearbyAreaResult[];
+  nearest_global_area?: NearbyAreaResult | null;
   recent_reports_count: number;
   recommendation_note: string;
 }

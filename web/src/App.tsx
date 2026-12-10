@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { NetRadarProvider } from "./hooks/useNetRadar";
+import { ThemeProvider } from "./hooks/useTheme";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LandingPage } from "./pages/LandingPage";
 import { SpeedTestPage } from "./pages/SpeedTestPage";
@@ -26,7 +27,7 @@ const MethodologyPage = lazy(() =>
 
 function PageLoadingFallback() {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs font-medium text-slate-500 shadow-2xs">
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-xs font-medium text-slate-500 dark:text-slate-400 shadow-2xs">
       Loading view...
     </div>
   );
@@ -34,24 +35,26 @@ function PageLoadingFallback() {
 
 export function App() {
   return (
-    <NetRadarProvider>
-      <BrowserRouter>
-        <Suspense fallback={<PageLoadingFallback />}>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/map" element={<MapExplorerPage />} />
-              <Route path="/speed-test" element={<SpeedTestPage />} />
-              <Route path="/compare" element={<CompareAndNearbyPage />} />
-              <Route path="/analytics" element={<AnalyticsAndExplorerPage />} />
-              <Route path="/reports" element={<ReportsPage />} />
-              <Route path="/methodology" element={<MethodologyPage />} />
-            </Route>
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </NetRadarProvider>
+    <ThemeProvider>
+      <NetRadarProvider>
+        <BrowserRouter>
+          <Suspense fallback={<PageLoadingFallback />}>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/map" element={<MapExplorerPage />} />
+                <Route path="/speed-test" element={<SpeedTestPage />} />
+                <Route path="/compare" element={<CompareAndNearbyPage />} />
+                <Route path="/analytics" element={<AnalyticsAndExplorerPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/methodology" element={<MethodologyPage />} />
+              </Route>
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      </NetRadarProvider>
+    </ThemeProvider>
   );
 }
 

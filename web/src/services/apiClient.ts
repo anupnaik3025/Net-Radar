@@ -113,22 +113,29 @@ export async function fetchAreaOperators(areaId: string): Promise<AreaOperatorsR
   return requestJson<AreaOperatorsResponse>(`/areas/${areaId}/operators`);
 }
 
-export async function lookupAreaByCoordinate(params: {
-  lat: number;
-  lon: number;
-  radius_km?: number;
-}): Promise<AreaLookupResponse> {
+export async function lookupAreaByCoordinate(
+  params: {
+    lat: number;
+    lon: number;
+    radius_km?: number;
+  },
+  signal?: AbortSignal
+): Promise<AreaLookupResponse> {
   const qs = toQuery({
     lat: params.lat,
     lon: params.lon,
     radius_km: params.radius_km ?? 15,
   });
-  return requestJson<AreaLookupResponse>(`/areas/lookup${qs}`);
+  return requestJson<AreaLookupResponse>(`/areas/lookup${qs}`, { signal });
 }
 
-export async function searchLocations(query: string, limit = 8): Promise<LocationSearchResponse> {
+export async function searchLocations(
+  query: string,
+  limit = 10,
+  signal?: AbortSignal
+): Promise<LocationSearchResponse> {
   const qs = toQuery({ q: query, limit });
-  return requestJson<LocationSearchResponse>(`/locations/search${qs}`);
+  return requestJson<LocationSearchResponse>(`/locations/search${qs}`, { signal });
 }
 
 export async function fetchNearbyNetworks(params: {

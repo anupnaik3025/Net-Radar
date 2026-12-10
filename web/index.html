@@ -3,15 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NetRadar — Live Cellular Signal Atlas & Speed Intelligence</title>
+    <title>NetRadar — Global Cellular Signal Atlas & Speed Intelligence</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("netradar_theme");
+          var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var isDark = saved ? saved === "dark" : false;
+          if (!saved && prefersDark) isDark = false;
+          document.documentElement.classList.toggle("dark", isDark);
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#F4F7FB] text-slate-900 antialiased selection:bg-sky-200 selection:text-slate-950">
+  <body class="bg-[#F4F7FB] text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased transition-colors duration-150 selection:bg-sky-200 selection:text-slate-950 dark:selection:bg-sky-800 dark:selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

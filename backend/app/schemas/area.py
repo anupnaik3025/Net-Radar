@@ -39,6 +39,7 @@ class AreaSummaryOut(BaseModel):
     median_signal_dbm: float | None = None
     signal_quality: str | None = None
     best_operator: OperatorEnum | None = None
+    carrier_label: str | None = None
     operators_available: list[str] = Field(default_factory=list)
     performance_category: PerformanceCategoryEnum
     confidence_category: ConfidenceCategoryEnum
@@ -77,9 +78,24 @@ class OperatorComparisonEntry(BaseModel):
     freshness_label: str
 
 
+class RegionalCarrierEntry(BaseModel):
+    carrier_name: str
+    measurement_count: int
+    median_download_mbps: float | None = None
+    median_upload_mbps: float | None = None
+    median_ping_ms: float | None = None
+    median_jitter_ms: float | None = None
+    median_signal_dbm: float | None = None
+    signal_quality: str | None = None
+    network_distribution: dict[str, int] = Field(default_factory=dict)
+    performance_category: PerformanceCategoryEnum
+    source_badge: str = "reference_baseline"
+
+
 class AreaDetailResponse(BaseModel):
     area: AreaSummaryOut
     operators: list[OperatorComparisonEntry]
+    regional_carriers: list[RegionalCarrierEntry] = Field(default_factory=list)
     recent_reports_count: int
     methodology_disclaimer: str
 
@@ -147,7 +163,9 @@ class AreaLookupResponse(BaseModel):
     exact_match: bool
     area: AreaSummaryOut | None = None
     operators: list[OperatorComparisonEntry] = Field(default_factory=list)
+    regional_carriers: list[RegionalCarrierEntry] = Field(default_factory=list)
     best_operator: OperatorEnum | None = None
     nearby_areas: list[NearbyAreaResult] = Field(default_factory=list)
+    nearest_global_area: NearbyAreaResult | None = None
     recent_reports_count: int = 0
     recommendation_note: str

@@ -89,10 +89,10 @@ export function ReportsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
           Community Connectivity Reports
         </h1>
-        <p className="text-sm text-slate-600 mt-0.5">
+        <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
           Flag call drops, dead zones, or evening congestion. User reports stay cleanly separated from speed measurements.
         </p>
       </div>
@@ -100,32 +100,32 @@ export function ReportsPage() {
       <div className="grid gap-6 lg:grid-cols-12 items-start">
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4"
+          className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-4"
         >
-          <h2 className="text-sm font-bold text-slate-900">Submit Issue Report</h2>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Submit Issue Report</h2>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs">
-              <span className="font-semibold text-slate-700">Operator</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Operator</span>
               <select
                 value={operator}
                 onChange={(e) => setOperator(e.target.value as Operator)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 <option value="JIO">Jio</option>
                 <option value="AIRTEL">Airtel</option>
                 <option value="VI">Vi</option>
                 <option value="BSNL">BSNL</option>
-                <option value="OTHER">Other</option>
+                <option value="OTHER">Other / Global</option>
               </select>
             </label>
 
             <label className="block text-xs">
-              <span className="font-semibold text-slate-700">Issue Type</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Issue Type</span>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as IssueCategory)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
               >
                 <option value="slow_speed">Slow Internet</option>
                 <option value="no_signal">No Signal / Dead Zone</option>
@@ -137,7 +137,7 @@ export function ReportsPage() {
           </div>
 
           <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-slate-700 block">Location Picker</span>
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">Location Picker</span>
             <LocationSearchInput
               initialQuery={locationLabel}
               onSelectLocation={(loc) => {
@@ -150,27 +150,27 @@ export function ReportsPage() {
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <label>
-              <span className="font-semibold text-slate-700">Latitude</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Latitude</span>
               <input
                 type="text"
                 value={lat}
                 onChange={(e) => setLat(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono text-xs text-slate-800 dark:text-slate-100"
               />
             </label>
             <label>
-              <span className="font-semibold text-slate-700">Longitude</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Longitude</span>
               <input
                 type="text"
                 value={lon}
                 onChange={(e) => setLon(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono text-xs text-slate-800 dark:text-slate-100"
               />
             </label>
           </div>
 
           <label className="block text-xs">
-            <span className="font-semibold text-slate-700">Observation Notes</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">Observation Notes</span>
             <textarea
               required
               minLength={6}
@@ -179,11 +179,11 @@ export function ReportsPage() {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="e.g., Indoor LTE speeds drop below 1 Mbps near the metro station entrance."
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+              className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
             />
           </label>
 
-          <label className="flex items-start gap-2 text-xs text-slate-600">
+          <label className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
             <input
               type="checkbox"
               checked={consent}
@@ -202,40 +202,40 @@ export function ReportsPage() {
           </button>
 
           {statusMsg && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-medium text-sky-900">
+            <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 p-3 text-xs font-medium text-sky-900 dark:text-sky-200">
               {statusMsg}
             </div>
           )}
         </form>
 
-        <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+        <section className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Recent Community Reports</h2>
-              <p className="text-xs text-amber-800 mt-0.5">{notice}</p>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Recent Community Reports</h2>
+              <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">{notice}</p>
             </div>
           </div>
 
           <div className="space-y-3">
             {reports.length === 0 ? (
-              <p className="text-xs text-slate-500">No connectivity issue reports submitted yet.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No connectivity issue reports submitted yet.</p>
             ) : (
               reports.map((rep) => (
                 <article
                   key={rep.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2"
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
                       <OperatorBadge operator={rep.operator} compact />
-                      <span className="font-bold text-slate-800 capitalize">
+                      <span className="font-bold text-slate-800 dark:text-slate-200 capitalize">
                         {rep.category.replace("_", " ")}
                       </span>
                     </div>
                     <SourceDatasetBadge badge="user_report" />
                   </div>
-                  <p className="text-xs text-slate-700 leading-relaxed">{rep.description}</p>
-                  <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{rep.description}</p>
+                  <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                     <span className="font-mono">Cell: {rep.area_key ?? "N/A"}</span>
                     <span>{new Date(rep.created_at).toLocaleString()}</span>
                   </div>

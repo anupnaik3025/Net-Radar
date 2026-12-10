@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { OPERATOR_THEME, OperatorBadge, SignalBars, SourceDatasetBadge } from "../components/StatusBadge";
 import { useNetRadar } from "../hooks/useNetRadar";
+import { useTheme } from "../hooks/useTheme";
 import {
   fetchAnalyticsHistory,
   fetchMeasurements,
@@ -24,6 +25,7 @@ import type { AnalyticsHistoryResponse, Measurement, Operator } from "../types/n
 
 export function AnalyticsAndExplorerPage() {
   const { localRecords, pendingCount, syncNow, isOnline, isSyncing } = useNetRadar();
+  const { isDark } = useTheme();
   const [operatorFilter, setOperatorFilter] = useState<Operator | "">("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [history, setHistory] = useState<AnalyticsHistoryResponse | null>(null);
@@ -91,14 +93,24 @@ export function AnalyticsAndExplorerPage() {
     ? [operatorFilter]
     : ["JIO", "AIRTEL", "VI", "BSNL"];
 
+  const axisColor = isDark ? "#94a3b8" : "#64748b";
+  const gridColor = isDark ? "#1e293b" : "#e2e8f0";
+  const tooltipStyle = {
+    backgroundColor: isDark ? "#0f172a" : "#ffffff",
+    borderColor: isDark ? "#334155" : "#cbd5e1",
+    borderRadius: "0.75rem",
+    fontSize: "12px",
+    color: isDark ? "#f1f5f9" : "#0f172a",
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Historical Analytics &amp; Measurement Explorer
           </h1>
-          <p className="text-sm text-slate-600 mt-0.5">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
             Observed daily throughput medians, operator volume distribution, signal log, and local offline queue.
           </p>
         </div>
@@ -108,20 +120,21 @@ export function AnalyticsAndExplorerPage() {
             aria-label="Filter analytics by operator"
             value={operatorFilter}
             onChange={(e) => setOperatorFilter(e.target.value as Operator | "")}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
           >
             <option value="">All Operators</option>
             <option value="JIO">Jio</option>
             <option value="AIRTEL">Airtel</option>
             <option value="VI">Vi</option>
             <option value="BSNL">BSNL</option>
+            <option value="OTHER">Global Carriers</option>
           </select>
 
           <select
             aria-label="Filter measurements by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
           >
             <option value="">All Test Statuses</option>
             <option value="completed">Completed</option>
@@ -133,36 +146,28 @@ export function AnalyticsAndExplorerPage() {
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 p-3 text-xs font-medium text-amber-900 dark:text-amber-200">
           {notice}
         </div>
       )}
 
       {/* Charts */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
-          <h2 className="text-sm font-bold text-slate-900">Daily Median Download by Operator (Mbps)</h2>
+        <section className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Daily Median Download by Operator (Mbps)</h2>
           {dailyOperatorChartData.length === 0 ? (
-            <div className="h-64 flex items-center justify-center text-xs text-slate-500">
+            <div className="h-64 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
               No time-series points available for current filter.
             </div>
           ) : (
             <div className="h-64 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={dailyOperatorChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="bucket_date" stroke="#64748b" fontSize={11} />
-                  <YAxis stroke="#64748b" fontSize={11} unit=" Mbps" />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#ffffff",
-                      borderColor: "#cbd5e1",
-                      borderRadius: "0.75rem",
-                      fontSize: "12px",
-                      color: "#0f172a",
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: "12px" }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                  <XAxis dataKey="bucket_date" stroke={axisColor} fontSize={11} />
+                  <YAxis stroke={axisColor} fontSize={11} unit=" Mbps" />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Legend wrapperStyle={{ fontSize: "12px", color: axisColor }} />
                   {chartOperators.map((op) => (
                     <Line
                       key={op}
@@ -182,28 +187,20 @@ export function AnalyticsAndExplorerPage() {
           )}
         </section>
 
-        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
-          <h2 className="text-sm font-bold text-slate-900">Samples by Mobile Operator</h2>
+        <section className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Samples by Mobile Operator</h2>
           {operatorChartData.length === 0 ? (
-            <div className="h-64 flex items-center justify-center text-xs text-slate-500">
+            <div className="h-64 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
               No operator count summary available yet.
             </div>
           ) : (
             <div className="h-64 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={operatorChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="operator" stroke="#64748b" fontSize={11} />
-                  <YAxis stroke="#64748b" fontSize={11} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#ffffff",
-                      borderColor: "#cbd5e1",
-                      borderRadius: "0.75rem",
-                      fontSize: "12px",
-                      color: "#0f172a",
-                    }}
-                  />
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                  <XAxis dataKey="operator" stroke={axisColor} fontSize={11} />
+                  <YAxis stroke={axisColor} fontSize={11} />
+                  <Tooltip contentStyle={tooltipStyle} />
                   <Bar
                     dataKey="count"
                     name="Observations"
@@ -225,13 +222,13 @@ export function AnalyticsAndExplorerPage() {
       </div>
 
       {/* Offline Queue */}
-      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
+      <section className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               Local IndexedDB Queue ({localRecords.length} stored, {pendingCount} pending sync)
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Browser speed tests queued here automatically sync to the server with duplicate-safe UUIDs.
             </p>
           </div>
@@ -239,7 +236,7 @@ export function AnalyticsAndExplorerPage() {
             type="button"
             disabled={!isOnline || pendingCount === 0 || isSyncing}
             onClick={() => void syncNow()}
-            className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+            className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 px-3 py-1.5 text-xs font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-100 disabled:opacity-50"
           >
             {isSyncing ? "Syncing..." : "Flush Pending Sync"}
           </button>
@@ -248,7 +245,7 @@ export function AnalyticsAndExplorerPage() {
         {localRecords.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-y border-slate-200 text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-950/60 border-y border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Client ID</th>
                   <th className="px-3 py-2 font-semibold">Operator</th>
@@ -256,20 +253,22 @@ export function AnalyticsAndExplorerPage() {
                   <th className="px-3 py-2 font-semibold">Sync State</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
                 {localRecords.map((rec) => (
                   <tr key={rec.client_measurement_id}>
-                    <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
+                    <td className="px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                       {rec.client_measurement_id.slice(0, 14)}...
                     </td>
                     <td className="px-3 py-2">
                       <OperatorBadge operator={rec.payload.operator} compact />{" "}
-                      <span className="ml-1 font-mono text-slate-500">{rec.payload.network_type}</span>
+                      <span className="ml-1 font-mono text-slate-500 dark:text-slate-400">
+                        {rec.payload.network_type}
+                      </span>
                     </td>
-                    <td className="px-3 py-2 font-semibold text-slate-900">
+                    <td className="px-3 py-2 font-semibold text-slate-900 dark:text-white">
                       {rec.payload.download_mbps?.toFixed(1) ?? "—"} / {rec.payload.upload_mbps?.toFixed(1) ?? "—"} Mbps
                     </td>
-                    <td className="px-3 py-2 font-semibold capitalize text-emerald-700">
+                    <td className="px-3 py-2 font-semibold capitalize text-emerald-700 dark:text-emerald-400">
                       {rec.sync_status}
                     </td>
                   </tr>
@@ -281,15 +280,15 @@ export function AnalyticsAndExplorerPage() {
       </section>
 
       {/* Raw Observations */}
-      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
+      <section className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900">Raw Measurements Explorer (Latest 50)</h2>
-          <span className="text-xs text-slate-500">{history?.methodology_note}</span>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Raw Measurements Explorer (Latest 50)</h2>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{history?.methodology_note}</span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-y border-slate-200 text-slate-500">
+            <thead className="bg-slate-50 dark:bg-slate-950/60 border-y border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="px-3 py-2.5 font-semibold">Operator</th>
                 <th className="px-3 py-2.5 font-semibold">Band</th>
@@ -301,24 +300,24 @@ export function AnalyticsAndExplorerPage() {
                 <th className="px-3 py-2.5 font-semibold">Timestamp</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
               {measurements.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500 dark:text-slate-400">
                     No raw measurements available.
                   </td>
                 </tr>
               ) : (
                 measurements.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50/70">
+                  <tr key={m.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-3 py-2">
                       <OperatorBadge operator={m.operator} compact />
                     </td>
-                    <td className="px-3 py-2 font-mono text-slate-600">{m.network_type}</td>
+                    <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300">{m.network_type}</td>
                     <td className="px-3 py-2">
                       <SignalBars signalDbm={m.signal_value} />
                     </td>
-                    <td className="px-3 py-2 font-bold text-slate-900">
+                    <td className="px-3 py-2 font-bold text-slate-900 dark:text-white">
                       {m.download_mbps !== null ? m.download_mbps.toFixed(1) : "—"}
                     </td>
                     <td className="px-3 py-2">
@@ -332,7 +331,7 @@ export function AnalyticsAndExplorerPage() {
                         badge={m.source_type === "external_verified" ? "reference_baseline" : "measured"}
                       />
                     </td>
-                    <td className="px-3 py-2 text-slate-500">
+                    <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
                       {new Date(m.measured_at).toLocaleString()}
                     </td>
                   </tr>

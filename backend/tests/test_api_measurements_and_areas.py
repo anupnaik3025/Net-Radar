@@ -335,6 +335,25 @@ def test_baseline_seeder_is_idempotent_and_transparent(tmp_path):
         assert all((row.device_metadata or {}).get("dataset_tier") == "reference_baseline" for row in rows)
 
         summaries = list_area_summaries(db, settings=cfg)
-        assert summaries.total >= 15
+        assert summaries.total >= 35
         assert all(item.source_badge == "reference_baseline" for item in summaries.items)
         assert all(item.median_signal_dbm is not None for item in summaries.items)
+
+        from app.services.comparison_service import lookup_location_intelligence
+
+        london_lookup = lookup_location_intelligence(db, lat=51.5074, lon=-0.1278, settings=cfg)
+        assert london_lookup.exact_match is True
+        assert len(london_lookup.regional_carriers) >= 2
+        assert london_lookup.regional_carriers[0].carrier_name == "EE UK 5G"
+
+    coord_search = client_search = None  # tested via HTTP below
+
+
+def test_global_search_and_coordinate_lookup(client):
+    tok_resp = client.get("/api/v1/locations/search", params={"q": "Tokyo"}).json()
+    assert any("Tokyo" in item["display_name"] for item in tok_resp["results"])
+
+    coord_resp = client.get("/api/v1/locations/search", params={"q": "51.5074, -0.1278"}).json()
+    assert len(coord_resp["results"]) == 1
+    assert coord_resp["results"][0]["source"] == "coordinate"
+    assert abs(coord_resp["results"][0]["latitude"] - 51.5074) < 0.001

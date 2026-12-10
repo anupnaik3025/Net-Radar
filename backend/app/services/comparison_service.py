@@ -19,6 +19,7 @@ from app.schemas.area import (
     NearbyAreaResult,
     NearbyResponse,
     OperatorComparisonEntry,
+    RegionalCarrierEntry,
 )
 from app.schemas.common import (
     PRIMARY_INDIA_OPERATORS,
@@ -113,6 +114,55 @@ def build_operator_comparisons(
     return entries
 
 
+def build_regional_carriers(
+    measurements: list[Measurement],
+    settings: Settings,
+) -> list[RegionalCarrierEntry]:
+    """Summarize non-India regional carriers grouped by carrier_label metadata."""
+    by_carrier: dict[str, list[Measurement]] = defaultdict(list)
+    for item in measurements:
+        if item.operator != OperatorEnum.OTHER.value:
+            continue
+        meta = item.device_metadata or {}
+        raw_name = meta.get("carrier_label")
+        carrier_name = str(raw_name).strip() if isinstance(raw_name, str) and raw_name.strip() else "Regional Carrier"
+        by_carrier[carrier_name].append(item)
+
+    entries: list[RegionalCarrierEntry] = []
+    for carrier_name, items in by_carrier.items():
+        if len(items) < settings.min_samples_for_area_display:
+            continue
+        med_dl = _median_or_none([float(m.download_mbps) for m in items if m.download_mbps is not None])
+        med_ul = _median_or_none([float(m.upload_mbps) for m in items if m.upload_mbps is not None])
+        med_ping = _median_or_none([float(m.ping_ms) for m in items if m.ping_ms is not None])
+        med_jitter = _median_or_none([float(m.jitter_ms) for m in items if m.jitter_ms is not None])
+        med_signal = _median_or_none([float(m.signal_value) for m in items if m.signal_value is not None])
+        perf_cat, _, _ = classify_performance(
+            sample_count=len(items),
+            median_download_mbps=med_dl,
+            median_ping_ms=med_ping,
+            settings=settings,
+        )
+        entries.append(
+            RegionalCarrierEntry(
+                carrier_name=carrier_name,
+                measurement_count=len(items),
+                median_download_mbps=med_dl,
+                median_upload_mbps=med_ul,
+                median_ping_ms=med_ping,
+                median_jitter_ms=med_jitter,
+                median_signal_dbm=med_signal,
+                signal_quality=classify_signal_strength(med_signal),
+                network_distribution=dict(Counter(m.network_type for m in items)),
+                performance_category=perf_cat,
+                source_badge=resolve_source_badge(items),
+            )
+        )
+
+    entries.sort(key=lambda e: -(e.median_download_mbps or 0.0))
+    return entries
+
+
 def get_area_detail(
     db: Session,
     area: Area,
@@ -136,10 +186,12 @@ def get_area_detail(
         settings=cfg,
     )
     comparisons = build_operator_comparisons(eligible, cfg)
+    regional = build_regional_carriers(eligible, cfg)
     reports_count = ReportRepository.count_for_area(db, area.area_key)
     return AreaDetailResponse(
         area=summary,
         operators=comparisons,
+        regional_carriers=regional,
         recent_reports_count=reports_count,
         methodology_disclaimer=(
             "Comparisons use median values across voluntary measurements in this spatial cell. "
@@ -420,6 +472,59 @@ def build_analytics_history(
     )
 
 
+def _find_closest_global_hub(
+    db: Session,
+    *,
+    lat: float,
+    lon: float,
+    cfg: Settings,
+) -> NearbyAreaResult | None:
+    """Return the nearest measured area worldwide when a spot has no nearby results within radius."""
+    areas = AreaRepository.list_areas(db, limit=500)
+    if not areas:
+        return None
+    ranked = sorted(
+        (
+            (area, haversine_km(lat, lon, float(area.centroid_lat), float(area.centroid_lon)))
+            for area in areas
+        ),
+        key=lambda item: item[1],
+    )
+    for area, dist in ranked[:10]:
+        eligible = MeasurementRepository.list_eligible_measurements(db, area_keys=[area.area_key])
+        if len(eligible) < cfg.min_samples_for_area_display:
+            continue
+        summary = summarize_area_measurements(
+            area=area,
+            measurements=eligible,
+            operator_filter="ALL",
+            network_scope="ALL",
+            settings=cfg,
+        )
+        if summary.median_download_mbps is None:
+            continue
+        return NearbyAreaResult(
+            area_id=area.id,
+            area_key=area.area_key,
+            display_name=area.display_name,
+            distance_km=round(dist, 1),
+            centroid_lat=float(area.centroid_lat),
+            centroid_lon=float(area.centroid_lon),
+            operator=summary.best_operator or OperatorEnum.OTHER,
+            measurement_count=summary.measurement_count,
+            median_download_mbps=summary.median_download_mbps,
+            median_upload_mbps=summary.median_upload_mbps,
+            median_ping_ms=summary.median_ping_ms,
+            median_signal_dbm=summary.median_signal_dbm,
+            signal_quality=summary.signal_quality,
+            performance_category=summary.performance_category,
+            confidence_category=summary.confidence_category,
+            last_measured_at=summary.last_measured_at or eligible[0].measured_at,
+            source_badge=summary.source_badge,
+        )
+    return None
+
+
 def lookup_location_intelligence(
     db: Session,
     *,
@@ -449,12 +554,19 @@ def lookup_location_intelligence(
                 )
             )
             best_op = available_ops[0].operator if available_ops else detail.area.best_operator
-            note = (
-                f"Best observed operator in {area.display_name or cell.area_key}: {best_op.value} "
-                f"({available_ops[0].median_download_mbps:.1f} Mbps median)."
-                if available_ops and best_op is not None
-                else "Measurements exist in this grid cell, but individual operators still need more samples."
-            )
+            if available_ops and best_op is not None:
+                note = (
+                    f"Best observed operator in {area.display_name or cell.area_key}: {best_op.value} "
+                    f"({available_ops[0].median_download_mbps:.1f} Mbps median)."
+                )
+            elif detail.regional_carriers and detail.regional_carriers[0].median_download_mbps is not None:
+                top_carrier = detail.regional_carriers[0]
+                note = (
+                    f"Fastest local carrier in {area.display_name or cell.area_key}: "
+                    f"{top_carrier.carrier_name} ({top_carrier.median_download_mbps:.1f} Mbps median)."
+                )
+            else:
+                note = "Measurements exist in this grid cell, but individual operators still need more samples."
             return AreaLookupResponse(
                 query_lat=lat,
                 query_lon=lon,
@@ -462,13 +574,16 @@ def lookup_location_intelligence(
                 exact_match=True,
                 area=detail.area,
                 operators=detail.operators,
+                regional_carriers=detail.regional_carriers,
                 best_operator=best_op,
                 nearby_areas=nearby.results[:12],
+                nearest_global_area=None,
                 recent_reports_count=detail.recent_reports_count,
                 recommendation_note=note,
             )
 
     empty_ops = build_operator_comparisons([], cfg)
+    nearest_global = None if nearby.results else _find_closest_global_hub(db, lat=lat, lon=lon, cfg=cfg)
     if nearby.results:
         top_nearby = nearby.results[0]
         note = (
@@ -476,6 +591,12 @@ def lookup_location_intelligence(
             f"Strongest nearby signal within {radius_km:.1f} km is {top_nearby.operator.value} at "
             f"{top_nearby.display_name or top_nearby.area_key} ({top_nearby.median_download_mbps:.1f} Mbps, "
             f"{top_nearby.distance_km:.1f} km away)."
+        )
+    elif nearest_global is not None:
+        note = (
+            f"No local tests inside {cell.area_key} yet. Nearest mapped signal hub is "
+            f"{nearest_global.display_name or nearest_global.area_key} "
+            f"({nearest_global.distance_km:.0f} km away, {nearest_global.median_download_mbps:.1f} Mbps median)."
         )
     else:
         note = (
@@ -490,8 +611,10 @@ def lookup_location_intelligence(
         exact_match=False,
         area=None,
         operators=empty_ops,
+        regional_carriers=[],
         best_operator=None,
         nearby_areas=nearby.results[:12],
+        nearest_global_area=nearest_global,
         recent_reports_count=0,
         recommendation_note=note,
     )

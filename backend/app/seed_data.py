@@ -1,8 +1,8 @@
-"""Idempotent India baseline reference dataset seeder for local development.
+"""Idempotent India + Global baseline reference dataset seeder for local development.
 
 Every seeded measurement is tagged ``source_type='external_verified'`` with
 ``device_metadata={'dataset_tier': 'reference_baseline'}`` so UI badges and
-analytics transparently separate baseline reference observations from live user
+analytics transparently separate reference baseline benchmarks from live user
 crowd tests without masking or inventing metrics.
 """
 
@@ -33,6 +33,7 @@ class OperatorBaselineSpec:
     jitter_ms: float
     signal_dbm: int
     samples: int = 4
+    carrier_label: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,14 +41,17 @@ class ZoneBaselineSpec:
     display_name: str
     latitude: float
     longitude: float
+    region: str
     profiles: tuple[OperatorBaselineSpec, ...]
 
 
 BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
+    # ---------------- INDIA MULTI-OPERATOR ZONES ----------------
     ZoneBaselineSpec(
         display_name="MG Road & Church Street, Bengaluru",
         latitude=12.9756,
         longitude=77.6066,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 164.0, 26.5, 19.0, 2.8, -74, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 148.0, 29.0, 21.0, 3.1, -77, 4),
@@ -59,6 +63,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Indiranagar 100 Feet Rd, Bengaluru",
         latitude=12.9784,
         longitude=77.6408,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("AIRTEL", "5G", 172.0, 31.4, 18.0, 2.4, -72, 4),
             OperatorBaselineSpec("JIO", "5G", 156.0, 24.8, 22.0, 3.3, -76, 4),
@@ -70,6 +75,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Koramangala 4th Block, Bengaluru",
         latitude=12.9352,
         longitude=77.6245,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 142.0, 22.1, 23.0, 3.6, -78, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 129.0, 21.4, 24.0, 3.8, -81, 4),
@@ -81,6 +87,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Whitefield ITPL Main Rd, Bengaluru",
         latitude=12.9698,
         longitude=77.7500,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("AIRTEL", "5G", 136.0, 23.2, 22.0, 3.2, -79, 4),
             OperatorBaselineSpec("JIO", "5G", 118.0, 19.6, 26.0, 4.1, -83, 4),
@@ -92,6 +99,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Electronic City Phase 1, Bengaluru",
         latitude=12.8452,
         longitude=77.6602,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 112.0, 18.4, 25.0, 4.0, -82, 4),
             OperatorBaselineSpec("AIRTEL", "4G", 44.5, 14.2, 32.0, 5.8, -88, 4),
@@ -100,9 +108,22 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         ),
     ),
     ZoneBaselineSpec(
+        display_name="Yelahanka New Town, Bengaluru",
+        latitude=13.1007,
+        longitude=77.5963,
+        region="IN",
+        profiles=(
+            OperatorBaselineSpec("JIO", "5G", 104.0, 17.5, 25.0, 4.0, -83, 3),
+            OperatorBaselineSpec("AIRTEL", "5G", 98.0, 16.9, 26.0, 4.2, -84, 3),
+            OperatorBaselineSpec("VI", "4G", 22.4, 7.2, 42.0, 8.1, -94, 3),
+            OperatorBaselineSpec("BSNL", "4G", 12.1, 3.8, 56.0, 11.4, -99, 3),
+        ),
+    ),
+    ZoneBaselineSpec(
         display_name="Mysuru Palace & Devaraja Mohalla, Mysuru",
         latitude=12.3052,
         longitude=76.6552,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 94.0, 17.2, 27.0, 4.3, -81, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 86.0, 15.8, 29.0, 4.7, -84, 4),
@@ -114,6 +135,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Hampankatta & Lalbagh, Mangaluru",
         latitude=12.8703,
         longitude=74.8426,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("AIRTEL", "5G", 91.0, 16.4, 26.0, 4.1, -82, 4),
             OperatorBaselineSpec("JIO", "5G", 84.5, 15.1, 28.0, 4.5, -85, 4),
@@ -122,9 +144,22 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         ),
     ),
     ZoneBaselineSpec(
+        display_name="Vidyanagar & Gokul Rd, Hubballi",
+        latitude=15.3647,
+        longitude=75.1240,
+        region="IN",
+        profiles=(
+            OperatorBaselineSpec("JIO", "5G", 78.0, 14.2, 29.0, 4.8, -84, 3),
+            OperatorBaselineSpec("AIRTEL", "5G", 72.0, 13.4, 31.0, 5.1, -86, 3),
+            OperatorBaselineSpec("VI", "4G", 21.0, 6.8, 44.0, 8.6, -95, 3),
+            OperatorBaselineSpec("BSNL", "4G", 15.4, 4.9, 51.0, 10.2, -96, 3),
+        ),
+    ),
+    ZoneBaselineSpec(
         display_name="Bandra West & Linking Rd, Mumbai",
         latitude=19.0596,
         longitude=72.8295,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 188.0, 32.0, 17.0, 2.5, -71, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 166.0, 28.4, 19.0, 2.9, -75, 4),
@@ -136,6 +171,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Andheri East & MIDC, Mumbai",
         latitude=19.1136,
         longitude=72.8697,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("AIRTEL", "5G", 152.0, 27.2, 20.0, 3.0, -76, 4),
             OperatorBaselineSpec("JIO", "5G", 139.0, 23.8, 22.0, 3.4, -79, 4),
@@ -144,9 +180,22 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         ),
     ),
     ZoneBaselineSpec(
+        display_name="Nariman Point & Marine Drive, Mumbai",
+        latitude=18.9256,
+        longitude=72.8242,
+        region="IN",
+        profiles=(
+            OperatorBaselineSpec("JIO", "5G", 174.0, 29.5, 18.0, 2.7, -73, 3),
+            OperatorBaselineSpec("AIRTEL", "5G", 162.0, 27.9, 19.0, 2.9, -75, 3),
+            OperatorBaselineSpec("VI", "5G", 59.0, 16.2, 29.0, 5.1, -85, 3),
+            OperatorBaselineSpec("BSNL", "4G", 14.0, 4.4, 57.0, 11.2, -98, 3),
+        ),
+    ),
+    ZoneBaselineSpec(
         display_name="Connaught Place, New Delhi",
         latitude=28.6315,
         longitude=77.2167,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("AIRTEL", "5G", 194.0, 33.6, 16.0, 2.2, -70, 4),
             OperatorBaselineSpec("JIO", "5G", 178.0, 29.8, 18.0, 2.7, -73, 4),
@@ -158,6 +207,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Dwarka Sector 12, New Delhi",
         latitude=28.5921,
         longitude=77.0460,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 134.0, 21.5, 22.0, 3.4, -79, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 119.0, 20.1, 24.0, 3.7, -82, 4),
@@ -169,6 +219,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="HITEC City & Madhapur, Hyderabad",
         latitude=17.4435,
         longitude=78.3772,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 169.0, 28.2, 18.0, 2.6, -73, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 157.0, 26.9, 20.0, 3.0, -76, 4),
@@ -180,6 +231,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="T. Nagar Panagal Park, Chennai",
         latitude=13.0418,
         longitude=80.2341,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("AIRTEL", "5G", 149.0, 25.6, 20.0, 3.1, -76, 4),
             OperatorBaselineSpec("JIO", "5G", 144.0, 24.2, 21.0, 3.2, -78, 4),
@@ -191,6 +243,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Hinjewadi Rajiv Gandhi Infotech Park, Pune",
         latitude=18.5913,
         longitude=73.7389,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 146.0, 24.4, 21.0, 3.2, -77, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 131.0, 22.8, 23.0, 3.6, -80, 4),
@@ -202,6 +255,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Park Street & Esplanade, Kolkata",
         latitude=22.5535,
         longitude=88.3526,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 138.0, 22.6, 22.0, 3.5, -78, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 132.0, 21.9, 23.0, 3.7, -80, 4),
@@ -213,6 +267,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Edappally & MG Road, Kochi",
         latitude=10.0261,
         longitude=76.3125,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("AIRTEL", "5G", 118.0, 20.6, 24.0, 3.8, -80, 4),
             OperatorBaselineSpec("JIO", "5G", 112.0, 19.4, 25.0, 4.0, -82, 4),
@@ -224,6 +279,7 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="MI Road & C-Scheme, Jaipur",
         latitude=26.9157,
         longitude=75.8056,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 124.0, 20.8, 23.0, 3.6, -79, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 116.0, 19.7, 25.0, 3.9, -82, 4),
@@ -235,11 +291,239 @@ BASELINE_ZONES: tuple[ZoneBaselineSpec, ...] = (
         display_name="Navrangpura & SG Highway, Ahmedabad",
         latitude=23.0374,
         longitude=72.5618,
+        region="IN",
         profiles=(
             OperatorBaselineSpec("JIO", "5G", 158.0, 26.2, 19.0, 2.9, -75, 4),
             OperatorBaselineSpec("AIRTEL", "5G", 136.0, 23.1, 22.0, 3.4, -79, 4),
             OperatorBaselineSpec("VI", "4G", 35.6, 11.1, 34.0, 6.3, -88, 4),
             OperatorBaselineSpec("BSNL", "4G", 11.4, 3.5, 62.0, 12.6, -102, 4),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="18th June Road & Miramar, Panaji",
+        latitude=15.4909,
+        longitude=73.8278,
+        region="IN",
+        profiles=(
+            OperatorBaselineSpec("AIRTEL", "5G", 88.0, 16.5, 27.0, 4.4, -83, 3),
+            OperatorBaselineSpec("JIO", "5G", 84.0, 15.8, 28.0, 4.6, -84, 3),
+            OperatorBaselineSpec("VI", "4G", 29.0, 9.1, 38.0, 7.4, -90, 3),
+            OperatorBaselineSpec("BSNL", "4G", 15.2, 4.8, 52.0, 10.4, -96, 3),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Sector 17 Plaza, Chandigarh",
+        latitude=30.7405,
+        longitude=76.7821,
+        region="IN",
+        profiles=(
+            OperatorBaselineSpec("JIO", "5G", 144.0, 24.1, 20.0, 3.1, -76, 3),
+            OperatorBaselineSpec("AIRTEL", "5G", 139.0, 23.5, 21.0, 3.2, -77, 3),
+            OperatorBaselineSpec("VI", "4G", 28.8, 8.9, 39.0, 7.2, -91, 3),
+            OperatorBaselineSpec("BSNL", "4G", 13.7, 4.4, 55.0, 10.8, -98, 3),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Gomti Nagar Vibhuti Khand, Lucknow",
+        latitude=26.8542,
+        longitude=81.0017,
+        region="IN",
+        profiles=(
+            OperatorBaselineSpec("JIO", "5G", 128.0, 21.2, 23.0, 3.5, -79, 3),
+            OperatorBaselineSpec("AIRTEL", "5G", 118.0, 19.6, 25.0, 3.9, -81, 3),
+            OperatorBaselineSpec("VI", "4G", 24.5, 7.4, 41.0, 8.0, -93, 3),
+            OperatorBaselineSpec("BSNL", "4G", 11.8, 3.6, 61.0, 12.1, -100, 3),
+        ),
+    ),
+    # ---------------- GLOBAL MULTI-CONTINENT ZONES ----------------
+    ZoneBaselineSpec(
+        display_name="Midtown Manhattan, New York",
+        latitude=40.7549,
+        longitude=-73.9840,
+        region="US",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 246.0, 38.4, 15.0, 2.1, -71, 4, "T-Mobile US 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 218.0, 34.2, 17.0, 2.4, -74, 4, "Verizon Ultra Wideband"),
+            OperatorBaselineSpec("OTHER", "5G", 142.0, 22.8, 22.0, 3.3, -81, 4, "AT&T 5G+"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="SoMa & Market St, San Francisco",
+        latitude=37.7785,
+        longitude=-122.4056,
+        region="US",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 214.0, 33.1, 16.0, 2.3, -73, 4, "Verizon 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 198.0, 31.6, 17.0, 2.6, -75, 4, "T-Mobile US 5G"),
+            OperatorBaselineSpec("OTHER", "4G", 68.0, 18.4, 29.0, 4.9, -86, 4, "AT&T LTE/5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Financial District, Toronto",
+        latitude=43.6487,
+        longitude=-79.3854,
+        region="CA",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 176.0, 29.4, 18.0, 2.7, -75, 4, "Rogers 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 168.0, 28.0, 19.0, 2.9, -77, 4, "Bell Mobility 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 144.0, 24.5, 21.0, 3.2, -80, 4, "Telus 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Westminster & Soho, Central London",
+        latitude=51.5074,
+        longitude=-0.1278,
+        region="GB",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 184.0, 30.2, 18.0, 2.6, -74, 4, "EE UK 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 136.0, 22.4, 22.0, 3.4, -81, 4, "Vodafone UK 5G"),
+            OperatorBaselineSpec("OTHER", "4G", 48.0, 14.1, 31.0, 5.4, -89, 4, "O2 UK"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Châtelet & Les Halles, Paris",
+        latitude=48.8589,
+        longitude=2.3470,
+        region="FR",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 192.0, 31.8, 17.0, 2.5, -73, 4, "Orange France 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 154.0, 25.6, 21.0, 3.1, -79, 4, "Bouygues Telecom"),
+            OperatorBaselineSpec("OTHER", "4G", 82.0, 19.2, 26.0, 4.2, -85, 4, "Free Mobile / SFR"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Mitte & Alexanderplatz, Berlin",
+        latitude=52.5200,
+        longitude=13.4050,
+        region="DE",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 204.0, 34.5, 16.0, 2.3, -72, 4, "Deutsche Telekom 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 138.0, 23.0, 22.0, 3.3, -80, 4, "Vodafone DE 5G"),
+            OperatorBaselineSpec("OTHER", "4G", 54.0, 15.8, 29.0, 4.8, -87, 4, "O2 Telefónica DE"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Bahnhofstrasse, Zurich",
+        latitude=47.3769,
+        longitude=8.5417,
+        region="CH",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 228.0, 41.2, 14.0, 1.9, -70, 4, "Swisscom 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 186.0, 32.4, 17.0, 2.4, -75, 4, "Sunrise 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Downtown Dubai & DIFC, Dubai",
+        latitude=25.1972,
+        longitude=55.2744,
+        region="AE",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 268.0, 44.0, 14.0, 2.0, -69, 4, "etisalat by e& 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 224.0, 37.8, 16.0, 2.4, -73, 4, "du 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Al Olaya District, Riyadh",
+        latitude=24.6949,
+        longitude=46.6852,
+        region="SA",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 216.0, 35.4, 17.0, 2.5, -73, 4, "stc 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 168.0, 28.2, 20.0, 3.1, -78, 4, "Mobily 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Zamalek & Tahrir, Cairo",
+        latitude=30.0609,
+        longitude=31.2197,
+        region="EG",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "4G", 42.0, 12.6, 33.0, 6.1, -86, 4, "Vodafone Egypt 4G+"),
+            OperatorBaselineSpec("OTHER", "4G", 34.0, 9.8, 37.0, 7.2, -90, 4, "Orange Egypt 4G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Sandton CBD, Johannesburg",
+        latitude=-26.1076,
+        longitude=28.0567,
+        region="ZA",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 126.0, 22.8, 22.0, 3.4, -78, 4, "Vodacom 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 118.0, 21.0, 24.0, 3.8, -80, 4, "MTN South Africa 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Victoria Island, Lagos",
+        latitude=6.4281,
+        longitude=3.4219,
+        region="NG",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 94.0, 18.4, 28.0, 4.9, -82, 4, "MTN Nigeria 5G"),
+            OperatorBaselineSpec("AIRTEL", "4G", 36.5, 11.2, 36.0, 6.8, -89, 4),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Marina Bay & Raffles Place, Singapore",
+        latitude=1.2834,
+        longitude=103.8607,
+        region="SG",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 252.0, 42.5, 13.0, 1.8, -69, 4, "Singtel 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 214.0, 36.0, 15.0, 2.2, -73, 4, "StarHub 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 172.0, 29.4, 18.0, 2.8, -77, 4, "M1 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Shibuya & Harajuku, Tokyo",
+        latitude=35.6595,
+        longitude=139.7004,
+        region="JP",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 232.0, 38.6, 14.0, 2.0, -71, 4, "NTT Docomo 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 208.0, 34.9, 16.0, 2.3, -74, 4, "SoftBank 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 196.0, 32.1, 17.0, 2.5, -76, 4, "au by KDDI 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Gangnam Station, Seoul",
+        latitude=37.4979,
+        longitude=127.0276,
+        region="KR",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 294.0, 48.2, 12.0, 1.6, -68, 4, "SK Telecom 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 264.0, 43.0, 14.0, 1.9, -70, 4, "KT 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 242.0, 39.5, 15.0, 2.1, -72, 4, "LG U+ 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Circular Quay & CBD, Sydney",
+        latitude=-33.8688,
+        longitude=151.2093,
+        region="AU",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 198.0, 32.4, 17.0, 2.6, -74, 4, "Telstra 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 162.0, 26.8, 20.0, 3.1, -78, 4, "Optus 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Siam & Sukhumvit, Bangkok",
+        latitude=13.7462,
+        longitude=100.5347,
+        region="TH",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 174.0, 29.8, 19.0, 2.9, -75, 4, "AIS 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 152.0, 25.4, 21.0, 3.3, -78, 4, "TrueMove H 5G"),
+        ),
+    ),
+    ZoneBaselineSpec(
+        display_name="Avenida Paulista, São Paulo",
+        latitude=-23.5614,
+        longitude=-46.6559,
+        region="BR",
+        profiles=(
+            OperatorBaselineSpec("OTHER", "5G", 164.0, 27.6, 20.0, 3.1, -76, 4, "Vivo Brasil 5G"),
+            OperatorBaselineSpec("OTHER", "5G", 148.0, 24.8, 22.0, 3.5, -79, 4, "Claro 5G"),
+            OperatorBaselineSpec("OTHER", "4G", 44.0, 13.5, 32.0, 5.8, -88, 4, "TIM Brasil 4G+"),
         ),
     ),
 )
@@ -273,7 +557,7 @@ BASELINE_ISSUES: tuple[tuple[str, float, float, str, str, str], ...] = (
 
 
 def seed_reference_baseline(db: Session, settings: Settings | None = None) -> int:
-    """Populate initial multi-operator India reference grid data once on empty DB."""
+    """Populate initial India & Global reference grid data once on empty DB."""
     cfg = settings or get_settings()
     existing_count = int(db.scalar(select(func.count(Measurement.id))) or 0)
     if existing_count > 0:
@@ -297,15 +581,27 @@ def seed_reference_baseline(db: Session, settings: Settings | None = None) -> in
                 factor = 1.0 + ((sample_idx - 1.5) * 0.045)
                 dl = round(max(0.4, profile.download_mbps * factor), 2)
                 ul = round(max(0.2, profile.upload_mbps * factor), 2)
-                ping = round(max(8.0, profile.ping_ms + (sample_idx - 1.5) * 2.1), 1)
-                jitter = round(max(1.0, profile.jitter_ms + (sample_idx - 1.5) * 0.5), 1)
+                ping = round(max(8.0, profile.ping_ms + (sample_idx - 1.5) * 1.8), 1)
+                jitter = round(max(1.0, profile.jitter_ms + (sample_idx - 1.5) * 0.4), 1)
                 sig = profile.signal_dbm + (sample_idx % 3 - 1) * 2
-                measured_at = now - timedelta(hours=3 + zone_idx * 2 + sample_idx * 14)
+                day_offset = sample_idx % 5
+                hour_offset = 2 + (zone_idx % 12) + sample_idx
+                measured_at = now - timedelta(days=day_offset, hours=hour_offset)
 
+                carrier_key = profile.carrier_label or profile.operator
                 client_id = uuid.uuid5(
                     uuid.NAMESPACE_URL,
-                    f"netradar-baseline:{zone.display_name}:{profile.operator}:{sample_idx}",
+                    f"netradar-baseline:{zone.display_name}:{carrier_key}:{sample_idx}",
                 )
+                meta: dict[str, object] = {
+                    "dataset_tier": "reference_baseline",
+                    "region": zone.region,
+                    "zone": zone.display_name,
+                    "sample_index": sample_idx,
+                }
+                if profile.carrier_label:
+                    meta["carrier_label"] = profile.carrier_label
+
                 row = Measurement(
                     client_measurement_id=client_id,
                     area_key=area.area_key,
@@ -323,12 +619,8 @@ def seed_reference_baseline(db: Session, settings: Settings | None = None) -> in
                     location_accuracy_m=18.0,
                     location_point=point_wkt(s_lat, s_lon),
                     measured_at=measured_at,
-                    device_metadata={
-                        "dataset_tier": "reference_baseline",
-                        "zone": zone.display_name,
-                        "sample_index": sample_idx,
-                    },
-                    test_server="reference-baseline-india",
+                    device_metadata=meta,
+                    test_server="reference-baseline-global",
                     test_status="completed",
                     source_type="external_verified",
                     is_outlier_flagged=False,
