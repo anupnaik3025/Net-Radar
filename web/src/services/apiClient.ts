@@ -131,10 +131,16 @@ export async function lookupAreaByCoordinate(
 
 export async function searchLocations(
   query: string,
-  limit = 10,
-  signal?: AbortSignal
+  limit = 12,
+  signal?: AbortSignal,
+  bias?: { lat: number; lon: number } | null
 ): Promise<LocationSearchResponse> {
-  const qs = toQuery({ q: query, limit });
+  const qs = toQuery({
+    q: query,
+    limit,
+    lat: bias?.lat,
+    lon: bias?.lon,
+  });
   return requestJson<LocationSearchResponse>(`/locations/search${qs}`, { signal });
 }
 
@@ -216,6 +222,7 @@ export async function submitIssueReport(payload: {
   longitude: number;
   category: IssueCategory;
   description: string;
+  place_name?: string;
   consent_granted: boolean;
 }): Promise<IssueReport> {
   return requestJson<IssueReport>("/reports", {

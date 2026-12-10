@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { LocationSearchInput } from "../components/LocationSearchInput";
 import { NetworkMap } from "../components/NetworkMap";
@@ -10,226 +10,317 @@ import {
   SignalBars,
   SourceDatasetBadge,
 } from "../components/StatusBadge";
-import {
-  fetchAreas,
-  lookupAreaByCoordinate,
-  NetRadarApiError,
-} from "../services/apiClient";
+import { fetchAreaDetail, fetchAreas, lookupAreaByCoordinate } from "../services/apiClient";
 import { requestSafeCurrentPosition } from "../services/geolocation";
-import { loadCachedAreas, saveCachedAreas } from "../storage/offlineDb";
+import {
+  describeLatency,
+  describeSignalBars,
+  describeSpeedForPeople,
+} from "../services/networkInsights";
 import type {
+  AreaDetailResponse,
   AreaLookupResponse,
   AreaSummary,
   NetworkType,
   Operator,
 } from "../types/netradar";
 
-const QUICK_HUBS = [
-  { label: "World View", lat: 22.0, lon: 42.0, zoom: 1.85, inspect: false },
-  { label: "All India", lat: 21.0, lon: 78.5, zoom: 4.4, inspect: false },
-  { label: "Bengaluru MG Road", lat: 12.9756, lon: 77.6066, zoom: 13.0, inspect: true },
-  { label: "Indiranagar", lat: 12.9784, lon: 77.6408, zoom: 13.0, inspect: true },
-  { label: "Mysuru", lat: 12.3052, lon: 76.6552, zoom: 12.8, inspect: true },
-  { label: "Mumbai Bandra", lat: 19.0596, lon: 72.8295, zoom: 12.8, inspect: true },
-  { label: "New Delhi CP", lat: 28.6315, lon: 77.2167, zoom: 12.8, inspect: true },
-  { label: "London", lat: 51.5074, lon: -0.1278, zoom: 12.2, inspect: true },
-  { label: "New York", lat: 40.7549, lon: -73.9840, zoom: 12.2, inspect: true },
-  { label: "Tokyo", lat: 35.6595, lon: 139.7004, zoom: 12.2, inspect: true },
-  { label: "Singapore", lat: 1.2834, lon: 103.8607, zoom: 12.2, inspect: true },
-  { label: "Dubai", lat: 25.1972, lon: 55.2744, zoom: 12.2, inspect: true },
-  { label: "Sydney", lat: -33.8688, lon: 151.2093, zoom: 12.2, inspect: true },
+const OPERATOR_FILTERS: Array<{ value: "" | Operator; label: string; dot?: string }> = [
+  { value: "", label: "All Networks" },
+  { value: "JIO", label: "Jio", dot: OPERATOR_THEME.JIO.hex },
+  { value: "AIRTEL", label: "Airtel", dot: OPERATOR_THEME.AIRTEL.hex },
+  { value: "VI", label: "Vi", dot: OPERATOR_THEME.VI.hex },
+  { value: "BSNL", label: "BSNL", dot: OPERATOR_THEME.BSNL.hex },
 ];
+
+const QUICK_HUBS: Array<{ label: string; lat: number; lon: number; zoom: number; country?: string }> = [
+  { label: "World View", lat: 20.0, lon: 15.0, zoom: 1.8 },
+  { label: "India Overview", lat: 21.0, lon: 78.0, zoom: 4.1 },
+  { label: "Bengaluru", lat: 12.9716, lon: 77.5946, zoom: 12.2 },
+  { label: "Gokarna", lat: 14.5479, lon: 74.3188, zoom: 13.0 },
+  { label: "Mumbai", lat: 19.076, lon: 72.8777, zoom: 11.8 },
+  { label: "Delhi", lat: 28.6139, lon: 77.209, zoom: 11.8 },
+  { label: "Hyderabad", lat: 17.385, lon: 78.4867, zoom: 12.0 },
+  { label: "Chennai", lat: 13.0827, lon: 80.2707, zoom: 12.0 },
+  { label: "London", lat: 51.5074, lon: -0.1278, zoom: 11.8 },
+  { label: "New York", lat: 40.7128, lon: -74.006, zoom: 11.8 },
+  { label: "Tokyo", lat: 35.6762, lon: 139.6503, zoom: 11.8 },
+  { label: "Singapore", lat: 1.3521, lon: 103.8198, zoom: 12.0 },
+];
+
+function toneClasses(tone: "emerald" | "sky" | "amber" | "rose" | "slate"): string {
+  switch (tone) {
+    case "emerald":
+      return "border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-100";
+    case "sky":
+      return "border-sky-200 dark:border-sky-800/70 bg-sky-50/90 dark:bg-sky-950/40 text-sky-900 dark:text-sky-100";
+    case "amber":
+      return "border-amber-200 dark:border-amber-800/70 bg-amber-50/90 dark:bg-amber-950/40 text-amber-900 dark:text-amber-100";
+    case "rose":
+      return "border-rose-200 dark:border-rose-800/70 bg-rose-50/90 dark:bg-rose-950/40 text-rose-900 dark:text-rose-100";
+    default:
+      return "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-900 dark:text-slate-100";
+  }
+}
 
 export function MapExplorerPage() {
   const [searchParams] = useSearchParams();
   const [areas, setAreas] = useState<AreaSummary[]>([]);
-  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
-  const [lookup, setLookup] = useState<AreaLookupResponse | null>(null);
-  const [inspectedLabel, setInspectedLabel] = useState<string>("");
-  const [operatorFilter, setOperatorFilter] = useState<Operator | "">("");
-  const [networkFilter, setNetworkFilter] = useState<NetworkType | "">("");
-  const [daysFilter, setDaysFilter] = useState<string>("");
+  const [operatorFilter, setOperatorFilter] = useState<"" | Operator>("");
+  const [networkFilter, setNetworkFilter] = useState<"" | NetworkType>("");
   const [colorMode, setColorMode] = useState<"performance" | "operator">("performance");
+  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
+  const [areaDetail, setAreaDetail] = useState<AreaDetailResponse | null>(null);
+  const [locationLookup, setLocationLookup] = useState<AreaLookupResponse | null>(null);
+  const [inspectedLocation, setInspectedLocation] = useState<{
+    lat: number;
+    lon: number;
+    label?: string;
+    placeType?: string | null;
+  } | null>(null);
   const [focusCenter, setFocusCenter] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
-  const [userLocation, setUserLocation] = useState<{ lat: number; lon: number; accuracyM?: number } | null>(null);
-  const [inspectedLocation, setInspectedLocation] = useState<{ lat: number; lon: number; label?: string } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [lookupLoading, setLookupLoading] = useState(false);
-  const [locatingGps, setLocatingGps] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [methodologyNote, setMethodologyNote] = useState<string>("");
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lon: number }>({
+    lat: 12.9716,
+    lon: 77.5946,
+  });
+  const [userLocation, setUserLocation] = useState<{
+    lat: number;
+    lon: number;
+    accuracyM?: number;
+  } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [loadingAreas, setLoadingAreas] = useState(true);
+  const [loadingInspect, setLoadingInspect] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const lookupAbortRef = useRef<AbortController | null>(null);
+  const initialQueryAppliedRef = useRef(false);
 
-  async function inspectCoordinate(
-    lat: number,
-    lon: number,
-    options?: { label?: string; zoom?: number; areaId?: string | null }
-  ) {
-    lookupAbortRef.current?.abort();
-    const controller = new AbortController();
-    lookupAbortRef.current = controller;
-
-    setNotice(null);
-    setLookupLoading(true);
-    setInspectedLocation({ lat, lon, label: options?.label });
-    if (options?.label) setInspectedLabel(options.label);
-    if (options?.zoom) setFocusCenter({ lat, lon, zoom: options.zoom });
-    if (options?.areaId !== undefined) setSelectedAreaId(options.areaId);
-
+  const loadAreas = useCallback(async () => {
+    setLoadingAreas(true);
+    setError(null);
     try {
-      const res = await lookupAreaByCoordinate({ lat, lon, radius_km: 15 }, controller.signal);
-      if (controller.signal.aborted) return;
-      setLookup(res);
-      if (res.area) {
-        setSelectedAreaId(res.area.area_id);
-        setInspectedLabel(res.area.display_name || options?.label || res.target_area_key);
-      } else if (!options?.label) {
-        setSelectedAreaId(null);
-        setInspectedLabel(`Picked Location (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
-      } else {
-        setSelectedAreaId(null);
-      }
+      const resp = await fetchAreas({
+        operator: operatorFilter,
+        network_type: networkFilter,
+      });
+      setAreas(resp.items);
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setNotice("Live lookup unavailable offline; click any cached coverage zone directly on the map.");
+      setError(err instanceof Error ? err.message : "Failed to load coverage zones.");
     } finally {
-      if (!controller.signal.aborted) {
-        setLookupLoading(false);
-      }
+      setLoadingAreas(false);
     }
-  }
+  }, [operatorFilter, networkFilter]);
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setNotice(null);
-      let start_date: string | undefined;
-      if (daysFilter) {
-        const dt = new Date(Date.now() - Number(daysFilter) * 86400_000);
-        start_date = dt.toISOString();
-      }
+    void loadAreas();
+  }, [loadAreas]);
+
+  const inspectCoordinate = useCallback(
+    async (
+      lat: number,
+      lon: number,
+      label?: string,
+      zoom?: number,
+      placeType?: string | null
+    ) => {
+      lookupAbortRef.current?.abort();
+      const controller = new AbortController();
+      lookupAbortRef.current = controller;
+
+      setInspectedLocation({ lat, lon, label, placeType });
+      setFocusCenter({ lat, lon, zoom: zoom ?? 13.5 });
+      setLoadingInspect(true);
       try {
-        const res = await fetchAreas({
-          operator: operatorFilter,
-          network_type: networkFilter,
-          start_date,
-        });
-        if (cancelled) return;
-        setAreas(res.items);
-        setMethodologyNote(res.methodology_note);
-        if (!operatorFilter && !networkFilter && !daysFilter) {
-          await saveCachedAreas(res.items);
+        const lookup = await lookupAreaByCoordinate({ lat, lon, radius_km: 25 }, controller.signal);
+        if (controller.signal.aborted) return;
+        setLocationLookup(lookup);
+        if (lookup.area) {
+          setSelectedAreaId(lookup.area.area_id);
+          setAreaDetail({
+            area: lookup.area,
+            operators: lookup.operators,
+            regional_carriers: lookup.regional_carriers,
+            recent_reports_count: lookup.recent_reports_count,
+            methodology_disclaimer: lookup.recommendation_note,
+          });
+        } else {
+          setSelectedAreaId(null);
+          setAreaDetail(null);
         }
       } catch (err) {
-        if (cancelled) return;
-        const cached = await loadCachedAreas();
-        setAreas(cached.areas);
-        setNotice(
-          err instanceof NetRadarApiError
-            ? `Live API unavailable (${err.message}); showing cached cells.`
-            : "Offline cache active — displaying stored area snapshots."
+        if ((err as { name?: string })?.name === "AbortError") return;
+        setLocationNotice(
+          err instanceof Error ? err.message : "Unable to look up signals at this location right now."
         );
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoadingInspect(false);
+        }
       }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [operatorFilter, networkFilter, daysFilter]);
+    },
+    []
+  );
 
   useEffect(() => {
-    const qLat = Number(searchParams.get("lat"));
-    const qLon = Number(searchParams.get("lon"));
-    const qLabel = searchParams.get("label") || "";
-    if (searchParams.has("lat") && Number.isFinite(qLat) && Number.isFinite(qLon)) {
-      void inspectCoordinate(qLat, qLon, {
-        label: qLabel || `Selected Spot (${qLat.toFixed(4)}, ${qLon.toFixed(4)})`,
-        zoom: 12.8,
-      });
+    if (initialQueryAppliedRef.current) return;
+    initialQueryAppliedRef.current = true;
+    const rawLat = Number(searchParams.get("lat"));
+    const rawLon = Number(searchParams.get("lon"));
+    if (Number.isFinite(rawLat) && Number.isFinite(rawLon) && Math.abs(rawLat) <= 90 && Math.abs(rawLon) <= 180 && (rawLat !== 0 || rawLon !== 0)) {
+      const label = searchParams.get("place") || undefined;
+      void inspectCoordinate(rawLat, rawLon, label, 13.5);
     }
-  }, [searchParams]);
+  }, [inspectCoordinate, searchParams]);
 
-  async function locateMyPresentPosition() {
-    setLocatingGps(true);
-    setNotice(null);
+  const handleSelectArea = useCallback(async (area: AreaSummary) => {
+    lookupAbortRef.current?.abort();
+    setSelectedAreaId(area.area_id);
+    setInspectedLocation({
+      lat: area.centroid_lat,
+      lon: area.centroid_lon,
+      label: area.display_name ?? area.area_key,
+      placeType: "Mapped Zone",
+    });
+    setLocationLookup(null);
+    setLoadingInspect(true);
+    try {
+      const [detail, lookup] = await Promise.all([
+        fetchAreaDetail(area.area_id),
+        lookupAreaByCoordinate({ lat: area.centroid_lat, lon: area.centroid_lon, radius_km: 25 }),
+      ]);
+      setAreaDetail(detail);
+      setLocationLookup(lookup);
+    } catch {
+      setAreaDetail(null);
+    } finally {
+      setLoadingInspect(false);
+    }
+  }, []);
+
+  const handleDetectLocation = useCallback(async () => {
+    setLocating(true);
+    setLocationNotice(null);
     try {
       const fix = await requestSafeCurrentPosition(4500);
       setUserLocation({ lat: fix.lat, lon: fix.lon, accuracyM: fix.accuracyM });
-      await inspectCoordinate(fix.lat, fix.lon, {
-        label: "Your Present Location (GPS)",
-        zoom: 13.0,
-      });
+      setLocationNotice(`Detected your present spot (±${fix.accuracyM} m).`);
+      await inspectCoordinate(fix.lat, fix.lon, "Your Present Location", 14.0, "GPS Location");
     } catch (err) {
-      setNotice(
-        err instanceof Error
-          ? `${err.message} Search any global area above or click directly on the map.`
-          : "Location permission unavailable. Search any global area above or click the map."
-      );
+      setLocationNotice(err instanceof Error ? err.message : "Could not detect your location.");
     } finally {
-      setLocatingGps(false);
+      setLocating(false);
     }
-  }
+  }, [inspectCoordinate]);
 
-  const activeLat = lookup?.query_lat ?? inspectedLocation?.lat ?? 12.9756;
-  const activeLon = lookup?.query_lon ?? inspectedLocation?.lon ?? 77.6066;
-  const activeLabel = inspectedLabel || lookup?.area?.display_name || "Bengaluru";
+  useEffect(() => {
+    const hasQueryCoords = Boolean(searchParams.get("lat") && searchParams.get("lon"));
+    if (!inspectedLocation && !selectedAreaId && areas.length > 0 && !loadingAreas && !hasQueryCoords) {
+      const defaultZone =
+        areas.find((a) => (a.display_name || "").includes("MG Road")) ?? areas[0];
+      if (defaultZone) {
+        void handleSelectArea(defaultZone);
+      }
+    }
+  }, [areas, handleSelectArea, inspectedLocation, loadingAreas, searchParams, selectedAreaId]);
 
-  const hasIndiaSamples = lookup?.operators.some((op) => op.status === "available") ?? false;
-  const regionalCarriers = lookup?.regional_carriers ?? [];
-  const topCarrier = regionalCarriers[0];
+  const inspectorTitle = useMemo(() => {
+    if (inspectedLocation?.label && inspectedLocation.label !== "Your Present Location") {
+      return inspectedLocation.label;
+    }
+    if (locationLookup?.resolved_place_name) {
+      return locationLookup.resolved_place_name;
+    }
+    if (areaDetail?.area.display_name) {
+      return areaDetail.area.display_name;
+    }
+    return inspectedLocation?.label || "Select a spot on the map";
+  }, [areaDetail, inspectedLocation, locationLookup]);
+
+  const sortedOperators = useMemo(() => {
+    const list = areaDetail?.operators ?? locationLookup?.operators ?? [];
+    return [...list].sort((a, b) => {
+      if (a.status === "available" && b.status !== "available") return -1;
+      if (a.status !== "available" && b.status === "available") return 1;
+      return (b.median_download_mbps ?? -1) - (a.median_download_mbps ?? -1);
+    });
+  }, [areaDetail, locationLookup]);
+
+  const activeSpeedInsight = useMemo(() => {
+    const dl = areaDetail?.area.median_download_mbps ?? null;
+    return describeSpeedForPeople(dl);
+  }, [areaDetail]);
+
+  const activeBestOperator = useMemo(() => {
+    if (locationLookup?.best_operator) return locationLookup.best_operator;
+    return areaDetail?.area.best_operator ?? null;
+  }, [areaDetail, locationLookup]);
+
+  const regionalCarriers = areaDetail?.regional_carriers ?? locationLookup?.regional_carriers ?? [];
 
   return (
-    <div className="space-y-5">
-      {/* Top Command Bar */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs space-y-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Global Network Color-Zone Map
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-              Search any city, area, or place worldwide, view color-coded coverage zones, or check your present GPS signal details.
-            </p>
+    <div className="space-y-4">
+      {/* Top Google-Maps-Inspired Command Bar */}
+      <section className="relative z-30 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          <div className="flex-1">
+            <LocationSearchInput
+              placeholder="Search any village, road, apartment, mall, campus, or city..."
+              bias={mapCenter}
+              onUseMyLocation={() => void handleDetectLocation()}
+              onSelectLocation={(loc) => {
+                setLocationNotice(null);
+                const targetZoom = loc.place_type?.includes("City")
+                  ? 12.2
+                  : loc.place_type?.includes("Village") || loc.place_type?.includes("Town")
+                    ? 13.5
+                    : 15.2;
+                void inspectCoordinate(
+                  loc.latitude,
+                  loc.longitude,
+                  loc.display_name,
+                  targetZoom,
+                  loc.place_type
+                );
+              }}
+            />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => void locateMyPresentPosition()}
-              disabled={locatingGps}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-700 disabled:opacity-60 cursor-pointer"
+              onClick={() => void handleDetectLocation()}
+              disabled={locating}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-60"
             >
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2">
                 <circle cx="12" cy="12" r="3" />
                 <path d="M12 2v3m0 14v3M2 12h3m14 0h3" strokeLinecap="round" />
               </svg>
-              {locatingGps ? "Locating GPS..." : "My Present Location"}
+              <span>{locating ? "Finding GPS..." : "My Present Spot"}</span>
             </button>
 
-            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800 p-1 text-xs font-semibold">
               <button
                 type="button"
-                aria-pressed={colorMode === "performance"}
                 onClick={() => setColorMode("performance")}
+                aria-pressed={colorMode === "performance"}
                 className={`rounded-lg px-2.5 py-1.5 transition cursor-pointer ${
                   colorMode === "performance"
-                    ? "bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-2xs"
-                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                    : "text-slate-600 dark:text-slate-300"
                 }`}
               >
                 Speed Zones
               </button>
               <button
                 type="button"
-                aria-pressed={colorMode === "operator"}
                 onClick={() => setColorMode("operator")}
+                aria-pressed={colorMode === "operator"}
                 className={`rounded-lg px-2.5 py-1.5 transition cursor-pointer ${
                   colorMode === "operator"
-                    ? "bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-2xs"
-                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                    : "text-slate-600 dark:text-slate-300"
                 }`}
               >
                 Operator Zones
@@ -238,402 +329,273 @@ export function MapExplorerPage() {
           </div>
         </div>
 
-        {/* Search + Filters */}
-        <div className="grid gap-3 lg:grid-cols-12 items-center">
-          <div className="lg:col-span-6">
-            <LocationSearchInput
-              onSelectLocation={(loc) => {
-                void inspectCoordinate(loc.latitude, loc.longitude, {
-                  label: loc.display_name,
-                  zoom: 12.8,
-                });
-              }}
-            />
-          </div>
-
-          <div className="lg:col-span-6 flex flex-wrap gap-2 lg:justify-end">
-            <select
-              aria-label="Filter by operator"
-              value={operatorFilter}
-              onChange={(e) => setOperatorFilter(e.target.value as Operator | "")}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-sky-500 focus:outline-none"
-            >
-              <option value="">All Operators</option>
-              <option value="JIO">Jio (India)</option>
-              <option value="AIRTEL">Airtel (India)</option>
-              <option value="VI">Vi (India)</option>
-              <option value="BSNL">BSNL (India)</option>
-              <option value="OTHER">Global Carriers</option>
-            </select>
+        {/* Network Filter & Quick Hubs Bar */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mr-1">
+              SIM:
+            </span>
+            {OPERATOR_FILTERS.map((op) => {
+              const active = operatorFilter === op.value;
+              return (
+                <button
+                  key={op.label}
+                  type="button"
+                  onClick={() => setOperatorFilter(op.value)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? "border-sky-500 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-200 shadow-2xs"
+                      : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {op.dot && (
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: op.dot }} aria-hidden="true" />
+                  )}
+                  <span>{op.label}</span>
+                </button>
+              );
+            })}
 
             <select
               aria-label="Filter by network generation"
               value={networkFilter}
-              onChange={(e) => setNetworkFilter(e.target.value as NetworkType | "")}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-sky-500 focus:outline-none"
+              onChange={(e) => setNetworkFilter(e.target.value as "" | NetworkType)}
+              className="ml-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-hidden"
             >
-              <option value="">All Bands</option>
-              <option value="5G">5G</option>
-              <option value="4G">4G</option>
-              <option value="3G">3G</option>
-              <option value="2G">2G</option>
+              <option value="">All Bands (5G/4G)</option>
+              <option value="5G">5G Only</option>
+              <option value="4G">4G LTE Only</option>
+              <option value="3G">3G Only</option>
+              <option value="WIFI">Wi-Fi Only</option>
             </select>
+          </div>
 
-            <select
-              aria-label="Filter by date range"
-              value={daysFilter}
-              onChange={(e) => setDaysFilter(e.target.value)}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:border-sky-500 focus:outline-none"
-            >
-              <option value="">All Time</option>
-              <option value="7">Last 7 Days</option>
-              <option value="30">Last 30 Days</option>
-            </select>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
+              Jump:
+            </span>
+            {QUICK_HUBS.map((hub) => (
+              <button
+                key={hub.label}
+                type="button"
+                onClick={() => {
+                  setLocationNotice(null);
+                  if (hub.zoom <= 5) {
+                    setInspectedLocation(null);
+                    setLocationLookup(null);
+                    setSelectedAreaId(null);
+                    setAreaDetail(null);
+                    setFocusCenter({ lat: hub.lat, lon: hub.lon, zoom: hub.zoom });
+                  } else {
+                    void inspectCoordinate(hub.lat, hub.lon, hub.label, hub.zoom, "City / Hub");
+                  }
+                }}
+                className="shrink-0 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:border-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition cursor-pointer"
+              >
+                {hub.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Global & India Quick Jump Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mr-1">
-            Quick Jump:
-          </span>
-          {QUICK_HUBS.map((hub) => (
-            <button
-              key={hub.label}
-              type="button"
-              onClick={() => {
-                if (hub.inspect) {
-                  void inspectCoordinate(hub.lat, hub.lon, { label: hub.label, zoom: hub.zoom });
-                } else {
-                  setInspectedLocation(null);
-                  setSelectedAreaId(null);
-                  setLookup(null);
-                  setFocusCenter({ lat: hub.lat, lon: hub.lon, zoom: hub.zoom });
-                }
-              }}
-              className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/60 hover:text-sky-700 dark:hover:text-sky-300 transition"
-            >
-              {hub.label}
-            </button>
-          ))}
-        </div>
+        {(locationNotice || error) && (
+          <div
+            className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+              error
+                ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-200"
+                : "border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200"
+            }`}
+          >
+            {error || locationNotice}
+          </div>
+        )}
       </section>
 
-      {notice && (
-        <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 px-4 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200">
-          {notice}
-        </div>
-      )}
-
-      {/* Map + Signal Command Inspector */}
-      <div className="grid gap-5 lg:grid-cols-12 items-start">
-        <div className="min-w-0 w-full lg:col-span-7 xl:col-span-8 space-y-2.5">
-          <NetworkMap
-            areas={areas}
-            selectedAreaId={selectedAreaId}
-            focusCenter={focusCenter}
-            colorMode={colorMode}
-            userLocation={userLocation}
-            inspectedLocation={inspectedLocation}
-            onSelectArea={(area) => {
-              void inspectCoordinate(area.centroid_lat, area.centroid_lon, {
-                label: area.display_name || area.area_key,
-                zoom: 12.8,
-                areaId: area.area_id,
-              });
-            }}
-            onMapClick={(lat, lon) => {
-              void inspectCoordinate(lat, lon);
-            }}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
+      {/* Main Split View: Dominant Google-Maps Canvas + Friendly Signal Inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="xl:col-span-8 space-y-2">
+          <div className="relative h-[480px] sm:h-[560px] lg:h-[640px] w-full">
+            <NetworkMap
+              areas={areas}
+              selectedAreaId={selectedAreaId}
+              focusCenter={focusCenter}
+              colorMode={colorMode}
+              userLocation={userLocation}
+              inspectedLocation={inspectedLocation}
+              onSelectArea={(area) => void handleSelectArea(area)}
+              onMapClick={(lat, lon) => void inspectCoordinate(lat, lon, undefined, 14.5)}
+              onViewportChange={(lat, lon) => setMapCenter({ lat, lon })}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
             <span>
-              {loading
-                ? "Loading global coverage zones..."
-                : `Showing ${areas.length} global & India 500m coverage zone(s).`}
+              Showing <strong className="text-slate-800 dark:text-slate-200">{areas.length}</strong>{" "}
+              mapped signal zones globally. Search or click any street, village, or building above.
             </span>
-            <span className="truncate">{methodologyNote}</span>
+            <span>
+              Zoom in for 3D buildings · Switch top-left between <strong>Street Map</strong> &amp;{" "}
+              <strong>Satellite</strong>
+            </span>
           </div>
         </div>
 
-        {/* Right Side Panel: Complete Place Details */}
-        <aside className="min-w-0 w-full lg:col-span-5 xl:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs space-y-4">
-          {lookupLoading ? (
-            <div className="py-12 text-center space-y-2">
-              <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-sky-600 border-t-transparent" />
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Fetching signal grades, speeds &amp; carriers for this location...
-              </div>
-            </div>
-          ) : !lookup ? (
-            <div className="space-y-4">
-              <div>
-                <span className="inline-flex items-center rounded-full bg-sky-50 dark:bg-sky-950/70 border border-sky-200 dark:border-sky-800 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                  Global Location Signal Inspector
+        {/* Consumer-Friendly Inspector Card */}
+        <aside className="xl:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                  Place Signal Check
                 </span>
-                <h2 className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
-                  Pick Any City or Zone on Earth
-                </h2>
-                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Click any glowing colored network zone on the map, search any global city/neighborhood above, or tap <strong>My Present Location</strong> to view full speed, signal strength (dBm), and carrier details.
+                {inspectedLocation?.placeType && (
+                  <span className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                    {inspectedLocation.placeType}
+                  </span>
+                )}
+              </div>
+              <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white mt-0.5 break-words">
+                {inspectorTitle}
+              </h2>
+              {inspectedLocation && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  GPS {inspectedLocation.lat.toFixed(4)}, {inspectedLocation.lon.toFixed(4)}
+                  {areaDetail ? ` · ${areaDetail.area.measurement_count} readings` : ""}
                 </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3 space-y-2">
-                <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                  Featured Signal Zones ({Math.min(areas.length, 6)} of {areas.length})
-                </div>
-                <div className="space-y-1.5">
-                  {areas.slice(0, 6).map((area) => (
-                    <button
-                      key={area.area_id}
-                      type="button"
-                      onClick={() =>
-                        void inspectCoordinate(area.centroid_lat, area.centroid_lon, {
-                          label: area.display_name || area.area_key,
-                          zoom: 12.8,
-                          areaId: area.area_id,
-                        })
-                      }
-                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-left hover:border-sky-400 hover:bg-sky-50/40 dark:hover:bg-slate-800 transition"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {area.display_name || area.area_key}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {area.median_download_mbps ? `${area.median_download_mbps.toFixed(1)} Mbps` : "Low samples"} ·{" "}
-                          {area.carrier_label
-                            ? area.carrier_label
-                            : area.best_operator
-                              ? `Best: ${area.best_operator}`
-                              : `${area.measurement_count} obs`}
-                        </div>
-                      </div>
-                      <SignalBars signalDbm={area.median_signal_dbm} showValue={false} />
-                    </button>
-                  ))}
-                </div>
-              </div>
+              )}
             </div>
-          ) : (
+            {areaDetail && <SourceDatasetBadge badge={areaDetail.area.source_badge} />}
+          </div>
+
+          {loadingInspect ? (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-6 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
+              Checking local mobile speeds &amp; nearest towers...
+            </div>
+          ) : areaDetail ? (
             <div className="space-y-4">
-              {/* Place Header & Summary */}
-              <div className="border-b border-slate-200 dark:border-slate-800 pb-3 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                      {lookup.query_lat.toFixed(4)}, {lookup.query_lon.toFixed(4)} · {lookup.target_area_key}
-                    </div>
-                    <h2 className="text-base font-extrabold text-slate-900 dark:text-white leading-snug break-words mt-0.5">
-                      {activeLabel}
-                    </h2>
-                  </div>
-                  <div className="shrink-0">
-                    {lookup.area && <SourceDatasetBadge badge={lookup.area.source_badge} />}
-                  </div>
+              {/* Everyday Speed & Signal Verdict */}
+              <div className={`rounded-xl border p-3.5 space-y-2 ${toneClasses(activeSpeedInsight.tone)}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-extrabold">{activeSpeedInsight.headline}</span>
+                  <PerformanceBadge category={areaDetail.area.performance_category} />
                 </div>
-
-                {lookup.area ? (
-                  <>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <PerformanceBadge category={lookup.area.performance_category} />
-                      <ConfidenceBadge category={lookup.area.confidence_category} />
-                      <span className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                        {lookup.area.measurement_count} samples
-                      </span>
-                    </div>
-
-                    {/* Area Overall Speed + Signal Summary Grid */}
-                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-2.5 text-xs">
-                      <div>
-                        <div className="text-[10px] text-slate-400">Median DL</div>
-                        <div className="font-extrabold text-slate-900 dark:text-white">
-                          {lookup.area.median_download_mbps?.toFixed(1) ?? "—"} <span className="text-[10px] font-normal">Mbps</span>
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-slate-400">Median Ping</div>
-                        <div className="font-extrabold text-slate-900 dark:text-white">
-                          {lookup.area.median_ping_ms?.toFixed(0) ?? "—"} <span className="text-[10px] font-normal">ms</span>
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-slate-400">Signal</div>
-                        <div className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                          {lookup.area.median_signal_dbm !== null && lookup.area.median_signal_dbm !== undefined
-                            ? `${Math.round(lookup.area.median_signal_dbm)} dBm`
-                            : "—"}
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 p-2.5 text-xs text-amber-900 dark:text-amber-200">
-                    {lookup.recommendation_note}
-                  </div>
-                )}
-
-                {lookup.best_operator && lookup.best_operator !== "OTHER" && (
-                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 p-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                        Strongest Network Here:
-                      </span>
-                      <OperatorBadge operator={lookup.best_operator} />
-                    </div>
-                    <span className="text-xs font-bold" style={{ color: OPERATOR_THEME[lookup.best_operator].hex }}>
-                      Recommended
+                <p className="text-xs opacity-90 leading-relaxed">{activeSpeedInsight.useCase}</p>
+                <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 dark:border-white/10 text-xs">
+                  <span className="font-semibold">
+                    {describeSignalBars(areaDetail.area.median_signal_dbm)}
+                  </span>
+                  {activeBestOperator && (
+                    <span className="inline-flex items-center gap-1 font-bold">
+                      Best SIM: <OperatorBadge operator={activeBestOperator} compact />
                     </span>
-                  </div>
-                )}
-
-                {!hasIndiaSamples && topCarrier && (
-                  <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 p-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300 shrink-0">
-                        Top Local Carrier:
-                      </span>
-                      <OperatorBadge operator="OTHER" carrierLabel={topCarrier.carrier_name} compact />
-                    </div>
-                    <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
-                      {topCarrier.median_download_mbps?.toFixed(0)} Mbps
-                    </span>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
-              {/* Global Regional Carriers (London, New York, Tokyo, Dubai, etc.) */}
-              {regionalCarriers.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Local Area Carriers ({regionalCarriers.length})
-                    </h3>
-                    <span className="text-[11px] text-slate-400">
-                      {lookup.recent_reports_count} issue report(s)
-                    </span>
+              {/* Clean Metrics Grid */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-2.5">
+                  <div className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    Download
                   </div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
+                    {areaDetail.area.median_download_mbps !== null
+                      ? `${areaDetail.area.median_download_mbps.toFixed(1)} Mbps`
+                      : "Pending"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-2.5">
+                  <div className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    Upload
+                  </div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
+                    {areaDetail.area.median_upload_mbps !== null
+                      ? `${areaDetail.area.median_upload_mbps.toFixed(1)} Mbps`
+                      : "Pending"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-2.5">
+                  <div className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    Response
+                  </div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
+                    {areaDetail.area.median_ping_ms !== null
+                      ? `${Math.round(areaDetail.area.median_ping_ms)} ms`
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <span>{describeLatency(areaDetail.area.median_ping_ms)}</span>
+                <ConfidenceBadge category={areaDetail.area.confidence_category} />
+              </div>
+
+              {/* Regional Carriers (global hubs) OR India Operator Breakdown */}
+              {regionalCarriers.length > 0 ? (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Local Networks Compared
+                  </h3>
                   <div className="space-y-2">
-                    {regionalCarriers.map((carrier, idx) => (
+                    {regionalCarriers.map((carrier) => (
                       <div
                         key={carrier.carrier_name}
-                        className={`rounded-xl border p-3 ${
-                          idx === 0
-                            ? "border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/30"
-                            : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40"
-                        }`}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 flex items-center justify-between gap-2"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <OperatorBadge operator="OTHER" carrierLabel={carrier.carrier_name} />
-                            {idx === 0 && (
-                              <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                FASTEST
-                              </span>
-                            )}
+                        <div>
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">
+                            {carrier.carrier_name}
                           </div>
-                          <SignalBars signalDbm={carrier.median_signal_dbm} quality={carrier.signal_quality} />
+                          <div className="mt-1">
+                            <SignalBars signalDbm={carrier.median_signal_dbm} quality={carrier.signal_quality} />
+                          </div>
                         </div>
-
-                        <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs">
-                          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-2 py-1.5">
-                            <div className="text-[10px] text-slate-400">Download</div>
-                            <div className="font-bold text-slate-900 dark:text-white">
-                              {carrier.median_download_mbps?.toFixed(1) ?? "—"} <span className="text-[10px] font-normal">Mbps</span>
-                            </div>
+                        <div className="text-right">
+                          <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                            {carrier.median_download_mbps !== null
+                              ? `${carrier.median_download_mbps.toFixed(1)} Mbps`
+                              : "—"}
                           </div>
-                          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-2 py-1.5">
-                            <div className="text-[10px] text-slate-400">Upload</div>
-                            <div className="font-bold text-slate-900 dark:text-white">
-                              {carrier.median_upload_mbps?.toFixed(1) ?? "—"} <span className="text-[10px] font-normal">Mbps</span>
-                            </div>
-                          </div>
-                          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-2 py-1.5">
-                            <div className="text-[10px] text-slate-400">Ping</div>
-                            <div className="font-bold text-slate-900 dark:text-white">
-                              {carrier.median_ping_ms?.toFixed(0) ?? "—"} <span className="text-[10px] font-normal">ms</span>
-                            </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {carrier.measurement_count} readings
                           </div>
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
-              )}
-
-              {/* India Operators Breakdown (shown prominently for India zones or when regional carriers absent) */}
-              {(hasIndiaSamples || regionalCarriers.length === 0) && (
+              ) : (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Operator Signal &amp; Speed Breakdown
-                    </h3>
-                    <span className="text-[11px] text-slate-400">
-                      {lookup.recent_reports_count} issue report(s)
-                    </span>
-                  </div>
-
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Mobile Operator Comparison
+                  </h3>
                   <div className="space-y-2">
-                    {lookup.operators.map((op) => {
-                      const isWinner = lookup.best_operator === op.operator;
-                      const nets = Object.entries(op.network_distribution)
-                        .map(([k, v]) => `${k} (${v})`)
-                        .join(", ");
+                    {sortedOperators.map((op) => {
+                      const insight = describeSpeedForPeople(op.median_download_mbps);
+                      const available = op.status === "available" && op.median_download_mbps !== null;
                       return (
                         <div
                           key={op.operator}
-                          className={`rounded-xl border p-3 transition ${
-                            isWinner
-                              ? "border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/30"
-                              : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40"
-                          }`}
+                          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <OperatorBadge operator={op.operator} />
-                              {isWinner && (
-                                <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                  BEST
-                                </span>
-                              )}
+                              <OperatorBadge operator={op.operator} compact />
+                              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                {available ? insight.headline : "Needs 3+ readings"}
+                              </span>
                             </div>
-                            <SignalBars signalDbm={op.median_signal_dbm} quality={op.signal_quality} />
+                            <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                              {available ? `${op.median_download_mbps!.toFixed(1)} Mbps` : "Pending"}
+                            </span>
                           </div>
-
-                          {op.status === "insufficient_data" ? (
-                            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                              <span>Insufficient samples in this 500m cell</span>
-                              <span className="font-mono">{op.measurement_count} obs</span>
-                            </div>
-                          ) : (
-                            <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs">
-                              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-2 py-1.5">
-                                <div className="text-[10px] text-slate-400">Download</div>
-                                <div className="font-bold text-slate-900 dark:text-white">
-                                  {op.median_download_mbps?.toFixed(1) ?? "—"} <span className="text-[10px] font-normal">Mbps</span>
-                                </div>
-                              </div>
-                              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-2 py-1.5">
-                                <div className="text-[10px] text-slate-400">Upload</div>
-                                <div className="font-bold text-slate-900 dark:text-white">
-                                  {op.median_upload_mbps?.toFixed(1) ?? "—"} <span className="text-[10px] font-normal">Mbps</span>
-                                </div>
-                              </div>
-                              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 px-2 py-1.5">
-                                <div className="text-[10px] text-slate-400">Ping</div>
-                                <div className="font-bold text-slate-900 dark:text-white">
-                                  {op.median_ping_ms?.toFixed(0) ?? "—"} <span className="text-[10px] font-normal">ms</span>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {op.status === "available" && (
-                            <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                              <span>{nets || "Mixed bands"} · {op.measurement_count} samples</span>
-                              <span>{op.freshness_label}</span>
+                          {available && (
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <SignalBars signalDbm={op.median_signal_dbm} quality={op.signal_quality} />
+                              <span>
+                                ↑ {op.median_upload_mbps?.toFixed(1) ?? "—"} Mbps ·{" "}
+                                {op.median_ping_ms ? `${Math.round(op.median_ping_ms)} ms` : "—"}
+                              </span>
                             </div>
                           )}
                         </div>
@@ -643,63 +605,124 @@ export function MapExplorerPage() {
                 </div>
               )}
 
-              {/* Nearby / Nearest Global Hub */}
-              {(lookup.nearby_areas.length > 0 || lookup.nearest_global_area) && !lookup.exact_match && (
-                <div className="space-y-1.5 pt-1">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {lookup.nearby_areas.length > 0
-                      ? "Closest Measured Zones (Within 15 km)"
-                      : "Nearest Mapped Hub Globally"}
-                  </div>
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                    {(lookup.nearby_areas.length > 0
-                      ? lookup.nearby_areas.slice(0, 4)
-                      : lookup.nearest_global_area
-                        ? [lookup.nearest_global_area]
-                        : []
-                    ).map((near) => (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Link
+                  to="/speed-test"
+                  className="flex-1 text-center rounded-xl bg-sky-600 hover:bg-sky-700 px-3 py-2 text-xs font-bold text-white transition"
+                >
+                  Test Speed Here
+                </Link>
+                <Link
+                  to="/reports"
+                  className="flex-1 text-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+                >
+                  Report Signal Issue
+                </Link>
+              </div>
+            </div>
+          ) : locationLookup ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-100 leading-relaxed">
+                <div className="font-bold mb-1">No Direct Tests Saved Here Yet</div>
+                <p>{locationLookup.recommendation_note}</p>
+              </div>
+
+              {locationLookup.nearby_areas.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Closest Measured Areas (Click to Jump)
+                  </h3>
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {locationLookup.nearby_areas.slice(0, 6).map((near) => (
                       <button
-                        key={`${near.area_key}-${near.operator}`}
+                        key={`${near.area_id}-${near.operator}`}
                         type="button"
                         onClick={() =>
-                          void inspectCoordinate(near.centroid_lat, near.centroid_lon, {
-                            label: near.display_name || near.area_key,
-                            zoom: 12.8,
-                            areaId: near.area_id,
-                          })
+                          void inspectCoordinate(
+                            near.centroid_lat,
+                            near.centroid_lon,
+                            near.display_name ?? near.area_key,
+                            13.5,
+                            "Mapped Zone"
+                          )
                         }
-                        className="flex w-full items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-left text-xs hover:border-sky-400 hover:bg-sky-50 dark:hover:bg-slate-700"
+                        className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:border-sky-400 p-3 flex items-center justify-between gap-2 transition cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-semibold text-slate-800 dark:text-slate-100">
-                            {near.display_name || near.area_key}
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {near.display_name || "Measured Zone"}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {near.distance_km} km away · {near.median_download_mbps.toFixed(1)} Mbps
+                          <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <OperatorBadge operator={near.operator} compact />
+                            <span>{near.distance_km.toFixed(1)} km away</span>
                           </div>
                         </div>
-                        <SignalBars signalDbm={near.median_signal_dbm} showValue={false} />
+                        <div className="text-right shrink-0">
+                          <div className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300">
+                            {near.median_download_mbps.toFixed(1)} Mbps
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {near.measurement_count} samples
+                          </div>
+                        </div>
                       </button>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* Quick Actions */}
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <Link
-                  to={`/speed-test?lat=${activeLat.toFixed(5)}&lon=${activeLon.toFixed(5)}&label=${encodeURIComponent(activeLabel)}`}
-                  className="inline-flex items-center justify-center rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-700 text-center"
+              {locationLookup.nearest_global_area && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const g = locationLookup.nearest_global_area!;
+                    void inspectCoordinate(
+                      g.centroid_lat,
+                      g.centroid_lon,
+                      g.display_name ?? g.area_key,
+                      12.8,
+                      "Mapped Hub"
+                    );
+                  }}
+                  className="w-full text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:border-sky-400 p-3 transition cursor-pointer"
                 >
-                  Run Speed Test Here
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Closest Mapped Benchmark Hub
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white mt-0.5">
+                    {locationLookup.nearest_global_area.display_name} ·{" "}
+                    {locationLookup.nearest_global_area.median_download_mbps.toFixed(1)} Mbps
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {locationLookup.nearest_global_area.distance_km.toFixed(0)} km away — Click to view
+                  </div>
+                </button>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to="/speed-test"
+                  className="flex-1 text-center rounded-xl bg-sky-600 hover:bg-sky-700 px-3 py-2 text-xs font-bold text-white transition"
+                >
+                  Run 1st Test Here
                 </Link>
                 <Link
-                  to={`/reports?lat=${activeLat.toFixed(5)}&lon=${activeLon.toFixed(5)}&label=${encodeURIComponent(activeLabel)}`}
-                  className="inline-flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-center"
+                  to="/reports"
+                  className="flex-1 text-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
                 >
-                  Report Issue Here
+                  Report Problem
                 </Link>
               </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-4 text-xs text-slate-600 dark:text-slate-300 space-y-2">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">
+                Search any place worldwide or tap anywhere on the map.
+              </p>
+              <p>
+                Find out which SIM works fastest in villages, highways, residential apartments, offices,
+                and major cities before you travel or switch operators.
+              </p>
             </div>
           )}
         </aside>

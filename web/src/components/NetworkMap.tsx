@@ -15,10 +15,38 @@ import { Protocol } from "pmtiles";
 import { useTheme } from "../hooks/useTheme";
 import type { AreaSummary } from "../types/netradar";
 
-const CARTO_VOYAGER_LIGHT_STYLE =
-  "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json";
+const OPENFREEMAP_LIBERTY_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 const CARTO_DARK_MATTER_STYLE =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+
+function buildSatelliteStyle(): StyleSpecification {
+  return {
+    version: 8,
+    name: "netradar-esri-satellite",
+    sources: {
+      satellite: {
+        type: "raster",
+        tiles: [
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        ],
+        tileSize: 256,
+        maxzoom: 19,
+      },
+      labels: {
+        type: "raster",
+        tiles: [
+          "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+        ],
+        tileSize: 256,
+        maxzoom: 19,
+      },
+    },
+    layers: [
+      { id: "satellite-base", type: "raster", source: "satellite" },
+      { id: "satellite-labels", type: "raster", source: "labels", paint: { "raster-opacity": 0.9 } },
+    ],
+  };
+}
 
 const GLOBAL_CITY_MARKERS = {
   type: "FeatureCollection" as const,
@@ -76,29 +104,16 @@ function buildFallbackStyle(isDark: boolean): StyleSpecification {
     version: 8,
     name: isDark ? "netradar-offline-dark" : "netradar-offline-light",
     sources: {
-      graticule: {
-        type: "geojson",
-        data: buildOfflineGridGeoJson(),
-      },
-      cities: {
-        type: "geojson",
-        data: GLOBAL_CITY_MARKERS,
-      },
+      graticule: { type: "geojson", data: buildOfflineGridGeoJson() },
+      cities: { type: "geojson", data: GLOBAL_CITY_MARKERS },
     },
     layers: [
-      {
-        id: "bg",
-        type: "background",
-        paint: { "background-color": isDark ? "#081226" : "#eaf0f7" },
-      },
+      { id: "bg", type: "background", paint: { "background-color": isDark ? "#081226" : "#eaf0f7" } },
       {
         id: "graticule-lines",
         type: "line",
         source: "graticule",
-        paint: {
-          "line-color": isDark ? "#1e293b" : "#cbd5e1",
-          "line-width": 1,
-        },
+        paint: { "line-color": isDark ? "#1e293b" : "#cbd5e1", "line-width": 1 },
       },
       {
         id: "city-dots",
@@ -126,6 +141,7 @@ interface NetworkMapProps {
   inspectedLocation?: { lat: number; lon: number; label?: string } | null;
   onSelectArea: (area: AreaSummary) => void;
   onMapClick?: (lat: number, lon: number) => void;
+  onViewportChange?: (lat: number, lon: number) => void;
 }
 
 function createGpsElement(): HTMLDivElement {
@@ -139,11 +155,11 @@ function createGpsElement(): HTMLDivElement {
 
 function createPinElement(): HTMLDivElement {
   const wrap = document.createElement("div");
-  wrap.className = "flex h-7 w-7 -translate-y-3 items-center justify-center";
+  wrap.className = "flex h-8 w-8 -translate-y-3.5 items-center justify-center";
   wrap.innerHTML =
-    '<svg viewBox="0 0 24 24" class="h-7 w-7 drop-shadow-md" fill="#4f46e5" stroke="#ffffff" stroke-width="1.6">' +
+    '<svg viewBox="0 0 24 24" class="h-8 w-8 drop-shadow-lg" fill="#ea4335" stroke="#ffffff" stroke-width="1.5">' +
     '<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>' +
-    '<circle cx="12" cy="9" r="2.6" fill="#ffffff" stroke="none"/>' +
+    '<circle cx="12" cy="9" r="2.7" fill="#ffffff" stroke="none"/>' +
     "</svg>";
   return wrap;
 }
@@ -188,8 +204,11 @@ export function NetworkMap({
   inspectedLocation = null,
   onSelectArea,
   onMapClick,
+  onViewportChange,
 }: NetworkMapProps) {
   const { isDark } = useTheme();
+  const [mapMode, setMapMode] = useState<"street" | "satellite">("street");
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const hoverPopupRef = useRef<Popup | null>(null);
@@ -199,20 +218,24 @@ export function NetworkMap({
   const areasRef = useRef<AreaSummary[]>(areas);
   const onSelectRef = useRef(onSelectArea);
   const onMapClickRef = useRef(onMapClick);
+  const onViewportChangeRef = useRef(onViewportChange);
   const colorModeRef = useRef(colorMode);
   const isDarkRef = useRef(isDark);
-  const prevThemeRef = useRef<boolean>(isDark);
+  const mapModeRef = useRef(mapMode);
+  const prevStyleKeyRef = useRef<string>(`${isDark ? "dark" : "light"}:${mapMode}`);
   const mapLoadedRef = useRef(false);
   const fellBackRef = useRef(false);
   const skipNextCanvasClickRef = useRef(false);
 
-  const [basemapStatus, setBasemapStatus] = useState<"vector" | "offline">("vector");
+  const [basemapStatus, setBasemapStatus] = useState<"live" | "offline">("live");
 
   areasRef.current = areas;
   onSelectRef.current = onSelectArea;
   onMapClickRef.current = onMapClick;
+  onViewportChangeRef.current = onViewportChange;
   colorModeRef.current = colorMode;
   isDarkRef.current = isDark;
+  mapModeRef.current = mapMode;
 
   const areasGeoJson = useMemo(
     () => ({
@@ -276,6 +299,14 @@ export function NetworkMap({
   areasGeoJsonRef.current = areasGeoJson;
   pointsGeoJsonRef.current = pointsGeoJson;
 
+  function resolveBasemapStyle(darkMode: boolean, layerMode: "street" | "satellite"): string | StyleSpecification {
+    if (fellBackRef.current) return buildFallbackStyle(darkMode);
+    if (layerMode === "satellite") return buildSatelliteStyle();
+    const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL?.trim();
+    if (configuredStyle) return configuredStyle;
+    return darkMode ? CARTO_DARK_MATTER_STYLE : OPENFREEMAP_LIBERTY_STYLE;
+  }
+
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -286,13 +317,7 @@ export function NetworkMap({
       pmtilesRegistered = true;
     }
 
-    const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL?.trim();
     const useLiveStyle = typeof navigator !== "undefined" ? navigator.onLine : true;
-    const defaultVectorStyle = isDarkRef.current ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_LIGHT_STYLE;
-    const initialStyle = useLiveStyle
-      ? configuredStyle || defaultVectorStyle
-      : buildFallbackStyle(isDarkRef.current);
-
     if (!useLiveStyle) {
       fellBackRef.current = true;
       setBasemapStatus("offline");
@@ -300,37 +325,27 @@ export function NetworkMap({
 
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: initialStyle,
-      center: [45, 22],
-      zoom: 1.85,
+      style: resolveBasemapStyle(isDarkRef.current, mapModeRef.current),
+      center: [78.0, 21.0],
+      zoom: 4.1,
       attributionControl: false,
     });
 
     map.addControl(new NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
 
-    const popup = new Popup({
-      closeButton: false,
-      closeOnClick: false,
-      offset: 12,
-    });
+    const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 12 });
     hoverPopupRef.current = popup;
 
     const attachOverlayLayers = () => {
       mapLoadedRef.current = true;
       if (!map.getSource("netradar-cells")) {
-        map.addSource("netradar-cells", {
-          type: "geojson",
-          data: areasGeoJsonRef.current,
-        });
+        map.addSource("netradar-cells", { type: "geojson", data: areasGeoJsonRef.current });
       } else {
         (map.getSource("netradar-cells") as GeoJSONSource).setData(areasGeoJsonRef.current);
       }
 
       if (!map.getSource("netradar-points")) {
-        map.addSource("netradar-points", {
-          type: "geojson",
-          data: pointsGeoJsonRef.current,
-        });
+        map.addSource("netradar-points", { type: "geojson", data: pointsGeoJsonRef.current });
       } else {
         (map.getSource("netradar-points") as GeoJSONSource).setData(pointsGeoJsonRef.current);
       }
@@ -338,7 +353,6 @@ export function NetworkMap({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const colorExpr = buildZoneColorExpression(colorModeRef.current) as any;
 
-      // Soft outer regional coverage color zone
       if (!map.getLayer("netradar-zone-outer")) {
         map.addLayer({
           id: "netradar-zone-outer",
@@ -348,12 +362,11 @@ export function NetworkMap({
             "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 14, 4.5, 22, 10, 46, 13, 82],
             "circle-color": colorExpr,
             "circle-blur": 0.45,
-            "circle-opacity": isDarkRef.current ? 0.34 : 0.26,
+            "circle-opacity": isDarkRef.current || mapModeRef.current === "satellite" ? 0.34 : 0.25,
           },
         });
       }
 
-      // Inner crisp signal coverage zone
       if (!map.getLayer("netradar-zone-mid")) {
         map.addLayer({
           id: "netradar-zone-mid",
@@ -363,7 +376,7 @@ export function NetworkMap({
             "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 8, 4.5, 13, 10, 28, 13, 48],
             "circle-color": colorExpr,
             "circle-blur": 0.15,
-            "circle-opacity": isDarkRef.current ? 0.48 : 0.38,
+            "circle-opacity": isDarkRef.current || mapModeRef.current === "satellite" ? 0.48 : 0.38,
           },
         });
       }
@@ -390,7 +403,7 @@ export function NetworkMap({
               "case",
               ["==", ["get", "selected"], 1],
               isDarkRef.current ? "#38bdf8" : "#312e81",
-              isDarkRef.current ? "#0f172a" : "#ffffff",
+              "#ffffff",
             ],
             "line-width": ["case", ["==", ["get", "selected"], 1], 3, 1.5],
           },
@@ -421,16 +434,20 @@ export function NetworkMap({
         });
       }
 
-      if (!map.getLayer("netradar-area-labels")) {
+      // Skip symbol glyph layer on satellite/fallback styles where font glyphs aren't loaded.
+      if (mapModeRef.current === "street" && !fellBackRef.current && !map.getLayer("netradar-area-labels")) {
+        const fontStack = isDarkRef.current
+          ? ["Open Sans Bold", "Open Sans Regular"]
+          : ["Noto Sans Bold"];
         map.addLayer({
           id: "netradar-area-labels",
           type: "symbol",
           source: "netradar-points",
-          minzoom: 3.5,
+          minzoom: 4.5,
           layout: {
             "text-field": ["get", "short_label"],
-            "text-font": ["Open Sans Bold", "Open Sans Regular"],
-            "text-size": ["interpolate", ["linear"], ["zoom"], 3.5, 10, 10, 11.5],
+            "text-font": fontStack,
+            "text-size": ["interpolate", ["linear"], ["zoom"], 4.5, 10, 10, 11.5],
             "text-offset": [0, 1.35],
             "text-anchor": "top",
           },
@@ -484,7 +501,7 @@ export function NetworkMap({
               <span>·</span>
               <span>Best: <strong>${best}</strong></span>
             </div>
-            <div class="mt-0.5 text-[10px] opacity-70">${Number(props.measurement_count)} sample(s) · Click for full details</div>
+            <div class="mt-0.5 text-[10px] opacity-70">${Number(props.measurement_count)} sample(s) · Tap to view full details</div>
           </div>`
         )
         .addTo(map);
@@ -499,11 +516,7 @@ export function NetworkMap({
       map.getCanvas().style.cursor = "crosshair";
       attachOverlayLayers();
 
-      for (const layerId of [
-        "netradar-cells-fill",
-        "netradar-area-dots",
-        "netradar-zone-mid",
-      ]) {
+      for (const layerId of ["netradar-cells-fill", "netradar-area-dots", "netradar-zone-mid"]) {
         map.on("click", layerId, handleAreaSelectClick);
         map.on("mouseenter", layerId, showHoverTooltip);
         map.on("mouseleave", layerId, hideHoverTooltip);
@@ -512,6 +525,11 @@ export function NetworkMap({
 
     map.on("style.load", () => {
       attachOverlayLayers();
+    });
+
+    map.on("moveend", () => {
+      const center = map.getCenter();
+      onViewportChangeRef.current?.(center.lat, center.lng);
     });
 
     map.on("click", (ev) => {
@@ -526,7 +544,7 @@ export function NetworkMap({
       if (!mapLoadedRef.current && !fellBackRef.current) {
         fellBackRef.current = true;
         setBasemapStatus("offline");
-        map.setStyle(buildFallbackStyle(isDarkRef.current));
+        map.setStyle(buildFallbackStyle(isDarkRef.current), { diff: false });
       }
     });
 
@@ -553,18 +571,14 @@ export function NetworkMap({
     };
   }, []);
 
-  // Switch basemap seamlessly when Light / Dark mode toggles.
+  // Switch basemap seamlessly between Light Liberty (3D buildings/POIs), Dark Matter, and Satellite.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || prevThemeRef.current === isDark) return;
-    prevThemeRef.current = isDark;
-    const configuredStyle = import.meta.env.VITE_MAP_STYLE_URL?.trim();
-    if (fellBackRef.current) {
-      map.setStyle(buildFallbackStyle(isDark), { diff: false });
-    } else if (!configuredStyle) {
-      map.setStyle(isDark ? CARTO_DARK_MATTER_STYLE : CARTO_VOYAGER_LIGHT_STYLE, { diff: false });
-    }
-  }, [isDark]);
+    const styleKey = `${isDark ? "dark" : "light"}:${mapMode}`;
+    if (!map || prevStyleKeyRef.current === styleKey) return;
+    prevStyleKeyRef.current = styleKey;
+    map.setStyle(resolveBasemapStyle(isDark, mapMode), { diff: false });
+  }, [isDark, mapMode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -630,34 +644,59 @@ export function NetworkMap({
     if (!map || !focusCenter) return;
     map.flyTo({
       center: [focusCenter.lon, focusCenter.lat],
-      zoom: focusCenter.zoom ?? 13.0,
-      duration: 450,
+      zoom: focusCenter.zoom ?? 14.5,
+      pitch: mapMode === "street" && (focusCenter.zoom ?? 14) >= 13 ? 35 : 0,
+      duration: 500,
     });
-  }, [focusCenter]);
+  }, [focusCenter, mapMode]);
 
   return (
-    <div className="relative h-[390px] sm:h-[520px] lg:h-[580px] w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#eaf0f7] dark:bg-slate-900 shadow-sm">
+    <div className="relative h-[460px] sm:h-[580px] lg:h-[640px] w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#eaf0f7] dark:bg-slate-900 shadow-sm">
       <div ref={containerRef} className="h-full w-full min-w-0" />
 
-      {/* Map status chip */}
-      <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-60px)] truncate rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 shadow-xs backdrop-blur">
-        {basemapStatus === "vector" ? (
-          <>
-            <span className="sm:hidden">Global CARTO Map · Tap any place</span>
-            <span className="hidden sm:inline">
-              Global Street Atlas ({isDark ? "Dark" : "Daylight"}) · Click any colored zone or place to inspect
-            </span>
-          </>
-        ) : (
-          "Offline Global Grid · Cached zone overlays active"
-        )}
+      {/* Top-Left Map Mode Switcher (Google Maps style: Map / Satellite + Status) */}
+      <div className="pointer-events-auto absolute top-3 left-3 flex flex-wrap items-center gap-2 max-w-[calc(100%-60px)]">
+        <div className="inline-flex rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 p-0.5 text-[11px] font-bold shadow-md backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setMapMode("street")}
+            aria-pressed={mapMode === "street"}
+            className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+              mapMode === "street"
+                ? "bg-sky-600 text-white shadow-2xs"
+                : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            Street Map
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapMode("satellite")}
+            aria-pressed={mapMode === "satellite"}
+            className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+              mapMode === "satellite"
+                ? "bg-sky-600 text-white shadow-2xs"
+                : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            Satellite
+          </button>
+        </div>
+
+        <span className="hidden sm:inline-flex items-center rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 shadow-xs backdrop-blur">
+          {basemapStatus === "live"
+            ? mapMode === "satellite"
+              ? "Satellite Earth + Labels · Tap any village or building"
+              : "OpenStreetMap 3D Buildings, Villages & Streets · Tap anywhere"
+            : "Offline Global Grid"}
+        </span>
       </div>
 
       {/* Floating Legend */}
       <div className="pointer-events-auto absolute bottom-3 left-3 max-w-[295px] rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 p-3 text-[11px] text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
         <div className="font-bold text-slate-900 dark:text-white mb-1.5 flex items-center justify-between gap-2">
           <span>{colorMode === "operator" ? "Operator Color Zones" : "Signal Zone Speed Grade"}</span>
-          <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">Global Atlas</span>
+          <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">Live Atlas</span>
         </div>
 
         {colorMode === "operator" ? (
@@ -680,7 +719,7 @@ export function NetworkMap({
             </div>
             <div className="flex items-center gap-1.5 col-span-2">
               <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
-              <span>Global Regional Carrier Zone</span>
+              <span>Global Carrier Zone</span>
             </div>
           </div>
         ) : (
@@ -709,7 +748,7 @@ export function NetworkMap({
             <span className="h-2 w-2 rounded-full bg-sky-600" /> Present GPS
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-indigo-600" /> Picked Pin
+            <span className="h-2 w-2 rounded-full bg-[#ea4335]" /> Picked Place
           </span>
         </div>
       </div>

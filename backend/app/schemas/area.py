@@ -143,6 +143,7 @@ class NearbyResponse(BaseModel):
 class LocationSearchItem(BaseModel):
     name: str
     display_name: str
+    place_type: str | None = None
     state: str | None = None
     country: str = "India"
     latitude: float
@@ -160,6 +161,7 @@ class AreaLookupResponse(BaseModel):
     query_lat: float
     query_lon: float
     target_area_key: str
+    resolved_place_name: str | None = None
     exact_match: bool
     area: AreaSummaryOut | None = None
     operators: list[OperatorComparisonEntry] = Field(default_factory=list)

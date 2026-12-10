@@ -212,6 +212,7 @@ export interface IssueReport {
   id: string;
   operator: Operator;
   area_key: string | null;
+  area_name?: string | null;
   approx_latitude: number | null;
   approx_longitude: number | null;
   category: IssueCategory;
@@ -267,6 +268,7 @@ export interface UserPreferences {
 export interface LocationSearchItem {
   name: string;
   display_name: string;
+  place_type?: string | null;
   state: string | null;
   country: string;
   latitude: number;
@@ -284,6 +286,7 @@ export interface AreaLookupResponse {
   query_lat: number;
   query_lon: number;
   target_area_key: string;
+  resolved_place_name?: string | null;
   exact_match: boolean;
   area: AreaSummary | null;
   operators: OperatorComparisonEntry[];

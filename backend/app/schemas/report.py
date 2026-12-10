@@ -24,6 +24,7 @@ class IssueReportCreate(BaseModel):
     longitude: float = Field(ge=-180.0, le=180.0)
     category: IssueCategoryEnum
     description: str = Field(min_length=5, max_length=1000)
+    place_name: str | None = Field(default=None, max_length=160)
     consent_granted: bool = False
 
     @field_validator("latitude", "longitude")
@@ -49,6 +50,7 @@ class IssueReportOut(BaseModel):
     id: uuid.UUID
     operator: OperatorEnum
     area_key: str | None
+    area_name: str | None = None
     approx_latitude: float | None
     approx_longitude: float | None
     category: IssueCategoryEnum

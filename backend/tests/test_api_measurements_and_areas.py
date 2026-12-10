@@ -357,3 +357,33 @@ def test_global_search_and_coordinate_lookup(client):
     assert len(coord_resp["results"]) == 1
     assert coord_resp["results"][0]["source"] == "coordinate"
     assert abs(coord_resp["results"][0]["latitude"] - 51.5074) < 0.001
+
+
+def test_place_type_classification_and_report_area_name(client):
+    from app.services.geocoding_service import classify_place_type
+
+    assert classify_place_type("place", "village") == "Village"
+    assert classify_place_type("building", "apartments") == "Apartment / Building"
+    assert classify_place_type("amenity", "hospital") == "Hospital"
+    assert classify_place_type("highway", "primary") == "Main Road"
+
+    created = client.post(
+        "/api/v1/reports",
+        json={
+            "operator": "JIO",
+            "latitude": 12.9716,
+            "longitude": 77.5946,
+            "category": "slow_speed",
+            "description": "Buffering on video call near main junction",
+            "place_name": "MG Road, Bengaluru, Karnataka",
+            "consent_granted": True,
+        },
+    )
+    assert created.status_code == 201
+    report_out = created.json()
+    assert report_out["area_key"].startswith("cell_500m_")
+    assert report_out["area_name"] == "MG Road, Bengaluru, Karnataka"
+
+    listing = client.get("/api/v1/reports", params={"operator": "JIO"}).json()
+    assert listing["total"] >= 1
+    assert listing["items"][0]["area_name"] == "MG Road, Bengaluru, Karnataka"

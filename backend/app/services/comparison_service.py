@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 import statistics
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -36,6 +37,7 @@ from app.services.classification import (
     compute_confidence,
     format_freshness_label,
 )
+from app.services.geocoding_service import reverse_geocode_place
 
 
 def _median_or_none(values: list[float]) -> float | None:
@@ -342,7 +344,12 @@ def submit_issue_report(
         payload.longitude,
         precision_m=cfg.aggregation_cell_precision_meters,
     )
-    AreaRepository.get_or_create(db, cell)
+    resolved_name = (payload.place_name or "").strip() or (
+        reverse_geocode_place(payload.latitude, payload.longitude) if cfg.app_env != "test" else None
+    )
+    area = AreaRepository.get_or_create(db, cell, display_name=resolved_name)
+    if resolved_name and area.display_name and area.display_name.startswith("Grid "):
+        area.display_name = resolved_name
     report = IssueReport(
         operator=payload.operator.value,
         area_key=cell.area_key,
@@ -359,6 +366,7 @@ def submit_issue_report(
         id=saved.id,
         operator=OperatorEnum(saved.operator),
         area_key=saved.area_key,
+        area_name=area.display_name,
         approx_latitude=float(saved.approx_latitude) if saved.approx_latitude is not None else None,
         approx_longitude=float(saved.approx_longitude) if saved.approx_longitude is not None else None,
         category=saved.category,  # type: ignore[arg-type]
@@ -383,12 +391,22 @@ def list_issue_reports(
         limit=limit,
         offset=offset,
     )
+    area_keys = {row.area_key for row in items if row.area_key}
+    area_names = (
+        {
+            area.area_key: area.display_name
+            for area in db.scalars(select(Area).where(Area.area_key.in_(area_keys))).all()
+        }
+        if area_keys
+        else {}
+    )
     return IssueReportListResponse(
         items=[
             IssueReportOut(
                 id=row.id,
                 operator=OperatorEnum(row.operator),
                 area_key=row.area_key,
+                area_name=area_names.get(row.area_key) if row.area_key else None,
                 approx_latitude=float(row.approx_latitude) if row.approx_latitude is not None else None,
                 approx_longitude=float(row.approx_longitude) if row.approx_longitude is not None else None,
                 category=row.category,  # type: ignore[arg-type]
@@ -571,6 +589,7 @@ def lookup_location_intelligence(
                 query_lat=lat,
                 query_lon=lon,
                 target_area_key=cell.area_key,
+                resolved_place_name=area.display_name,
                 exact_match=True,
                 area=detail.area,
                 operators=detail.operators,
@@ -584,30 +603,34 @@ def lookup_location_intelligence(
 
     empty_ops = build_operator_comparisons([], cfg)
     nearest_global = None if nearby.results else _find_closest_global_hub(db, lat=lat, lon=lon, cfg=cfg)
+    place_label = reverse_geocode_place(lat, lon) if cfg.app_env != "test" else None
+    friendly_name = place_label or f"this spot ({lat:.4f}, {lon:.4f})"
+
     if nearby.results:
         top_nearby = nearby.results[0]
         note = (
-            f"No measurements yet inside grid cell {cell.area_key}. "
-            f"Strongest nearby signal within {radius_km:.1f} km is {top_nearby.operator.value} at "
+            f"No direct speed readings recorded in {friendly_name} yet. "
+            f"Fastest nearby option is {top_nearby.operator.value} at "
             f"{top_nearby.display_name or top_nearby.area_key} ({top_nearby.median_download_mbps:.1f} Mbps, "
             f"{top_nearby.distance_km:.1f} km away)."
         )
     elif nearest_global is not None:
         note = (
-            f"No local tests inside {cell.area_key} yet. Nearest mapped signal hub is "
-            f"{nearest_global.display_name or nearest_global.area_key} "
-            f"({nearest_global.distance_km:.0f} km away, {nearest_global.median_download_mbps:.1f} Mbps median)."
+            f"No direct speed readings recorded in {friendly_name} yet. "
+            f"Closest mapped coverage zone is {nearest_global.display_name or nearest_global.area_key} "
+            f"({nearest_global.distance_km:.0f} km away, {nearest_global.median_download_mbps:.1f} Mbps average)."
         )
     else:
         note = (
-            f"No measurements recorded yet inside {cell.area_key} or within {radius_km:.1f} km. "
-            "Run a live speed test or submit a report at this spot to contribute real coverage data."
+            f"No speed readings saved in {friendly_name} yet. "
+            "Run a quick speed test or report signal quality here to add real local measurements."
         )
 
     return AreaLookupResponse(
         query_lat=lat,
         query_lon=lon,
         target_area_key=cell.area_key,
+        resolved_place_name=place_label,
         exact_match=False,
         area=None,
         operators=empty_ops,
