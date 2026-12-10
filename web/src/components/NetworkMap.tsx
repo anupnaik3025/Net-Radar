@@ -21,6 +21,7 @@ const CARTO_DARK_MATTER_STYLE =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 
 export type BasemapViewMode = "street" | "osm" | "satellite";
+export type ZoneColorMode = "operator" | "performance" | "off";
 
 const SIM_COLOR_RAMPS: Record<
   Operator,
@@ -55,11 +56,11 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
           const id = String(clone.id ?? "");
 
           if (id === "park") {
-            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#c7f0d2", "fill-opacity": 0.72 };
+            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#c7f0d2", "fill-opacity": 0.75 };
           } else if (id === "landuse_school") {
-            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#fef3c7", "fill-opacity": 0.85 };
+            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#fef3c7", "fill-opacity": 0.88 };
           } else if (id === "landuse_hospital") {
-            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#ffe4e6", "fill-opacity": 0.85 };
+            clone.paint = { ...(clone.paint as Record<string, unknown>), "fill-color": "#ffe4e6", "fill-opacity": 0.88 };
           } else if (id === "building") {
             clone.minzoom = 12;
             clone.paint = {
@@ -77,33 +78,71 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
           } else if (id === "poi_r1") {
             clone.minzoom = 11.5;
           } else if (id === "poi_r7") {
-            clone.minzoom = 12.5;
+            clone.minzoom = 12.2;
           } else if (id === "poi_r20") {
-            clone.minzoom = 13.5;
+            clone.minzoom = 13.0;
           } else if (id === "label_village") {
-            clone.minzoom = 8.5;
+            clone.minzoom = 7.5;
+          } else if (id === "label_other") {
+            clone.minzoom = 9.5;
           }
           enhancedLayers.push(clone as LayerSpecification);
         }
 
-        // Inject crisp high-visibility vector pin & label layers for Schools, Colleges, Hospitals & Landmarks
-        const eduFilter = [
-          "in",
-          ["get", "class"],
-          ["literal", ["school", "college", "university", "library", "kindergarten"]],
+        const matchesCategory = (cats: string[]) => [
+          "any",
+          ["in", ["get", "class"], ["literal", cats]],
+          ["in", ["get", "subclass"], ["literal", cats]],
         ];
-        const healthFilter = [
-          "in",
-          ["get", "class"],
-          ["literal", ["hospital", "clinic", "doctors", "pharmacy"]],
-        ];
-        const marketFilter = [
-          "in",
-          ["get", "class"],
-          ["literal", ["mall", "supermarket", "marketplace", "shop", "bank", "hotel", "fuel", "restaurant", "cafe", "place_of_worship", "stadium"]],
-        ];
+
+        const eduFilter = matchesCategory([
+          "school",
+          "college",
+          "university",
+          "library",
+          "kindergarten",
+        ]);
+        const healthFilter = matchesCategory([
+          "hospital",
+          "clinic",
+          "doctors",
+          "pharmacy",
+          "dentist",
+        ]);
+        const civicFilter = matchesCategory([
+          "town_hall",
+          "courthouse",
+          "police",
+          "post_office",
+          "fire_station",
+          "place_of_worship",
+          "community_centre",
+          "embassy",
+        ]);
+        const marketFilter = matchesCategory([
+          "mall",
+          "supermarket",
+          "marketplace",
+          "shop",
+          "bank",
+          "atm",
+          "hotel",
+          "lodging",
+          "fuel",
+          "restaurant",
+          "cafe",
+          "fast_food",
+          "park",
+          "stadium",
+          "sports_centre",
+          "museum",
+          "theatre",
+          "cinema",
+          "attraction",
+        ]);
         const textFieldExpr = [
           "coalesce",
+          ["get", "name:en"],
           ["get", "name:latin"],
           ["get", "name"],
         ];
@@ -128,15 +167,16 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
             type: "symbol",
             source: "openmaptiles",
             "source-layer": "poi",
-            minzoom: 11.5,
+            minzoom: 11.4,
             filter: eduFilter,
             layout: {
               "text-field": textFieldExpr,
               "text-font": ["Noto Sans Bold"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 11.5, 10, 15, 12],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 11.4, 10, 15, 12],
               "text-offset": [0, 1.15],
               "text-anchor": "top",
               "text-max-width": 10,
+              "text-padding": 2,
             },
             paint: {
               "text-color": "#92400e",
@@ -149,10 +189,10 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
             type: "circle",
             source: "openmaptiles",
             "source-layer": "poi",
-            minzoom: 11.8,
+            minzoom: 11.6,
             filter: healthFilter,
             paint: {
-              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.8, 3.8, 15, 6],
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 11.6, 3.8, 15, 6],
               "circle-color": "#e11d48",
               "circle-stroke-width": 1.5,
               "circle-stroke-color": "#ffffff",
@@ -163,7 +203,7 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
             type: "symbol",
             source: "openmaptiles",
             "source-layer": "poi",
-            minzoom: 12.2,
+            minzoom: 12.0,
             filter: healthFilter,
             layout: {
               "text-field": textFieldExpr,
@@ -172,9 +212,46 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
               "text-offset": [0, 1.15],
               "text-anchor": "top",
               "text-max-width": 9,
+              "text-padding": 2,
             },
             paint: {
               "text-color": "#be123c",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.5,
+            },
+          },
+          {
+            id: "nr-poi-civic-dots",
+            type: "circle",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 11.8,
+            filter: civicFilter,
+            paint: {
+              "circle-radius": 3.8,
+              "circle-color": "#4f46e5",
+              "circle-stroke-width": 1.4,
+              "circle-stroke-color": "#ffffff",
+            },
+          },
+          {
+            id: "nr-poi-civic-labels",
+            type: "symbol",
+            source: "openmaptiles",
+            "source-layer": "poi",
+            minzoom: 12.2,
+            filter: civicFilter,
+            layout: {
+              "text-field": textFieldExpr,
+              "text-font": ["Noto Sans Bold"],
+              "text-size": 10.2,
+              "text-offset": [0, 1.1],
+              "text-anchor": "top",
+              "text-max-width": 9,
+              "text-padding": 2,
+            },
+            paint: {
+              "text-color": "#3730a3",
               "text-halo-color": "#ffffff",
               "text-halo-width": 1.5,
             },
@@ -184,7 +261,7 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
             type: "circle",
             source: "openmaptiles",
             "source-layer": "poi",
-            minzoom: 12.8,
+            minzoom: 12.5,
             filter: marketFilter,
             paint: {
               "circle-radius": 3.4,
@@ -198,7 +275,7 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
             type: "symbol",
             source: "openmaptiles",
             "source-layer": "poi",
-            minzoom: 13.2,
+            minzoom: 12.8,
             filter: marketFilter,
             layout: {
               "text-field": textFieldExpr,
@@ -207,6 +284,7 @@ async function getModern3DStreetStyle(): Promise<StyleSpecification | string> {
               "text-offset": [0, 1.05],
               "text-anchor": "top",
               "text-max-width": 9,
+              "text-padding": 2,
             },
             paint: {
               "text-color": "#065f46",
@@ -324,16 +402,58 @@ function buildFallbackStyle(isDark: boolean): StyleSpecification {
   };
 }
 
+function createCircleRing(lat: number, lon: number, radiusMeters: number, steps = 40): number[][] {
+  const coords: number[][] = [];
+  const dLat = radiusMeters / 111320;
+  const dLon = radiusMeters / (111320 * Math.max(0.15, Math.cos((lat * Math.PI) / 180)));
+  for (let i = 0; i <= steps; i += 1) {
+    const theta = (i / steps) * 2 * Math.PI;
+    coords.push([lon + dLon * Math.cos(theta), lat + dLat * Math.sin(theta)]);
+  }
+  return coords;
+}
+
+function buildInspectedZoneGeoJson(
+  loc: { lat: number; lon: number; label?: string } | null,
+  colorHex: string
+) {
+  if (!loc) {
+    return { type: "FeatureCollection" as const, features: [] };
+  }
+  return {
+    type: "FeatureCollection" as const,
+    features: [
+      {
+        type: "Feature" as const,
+        properties: { role: "outer", color: colorHex },
+        geometry: {
+          type: "Polygon" as const,
+          coordinates: [createCircleRing(loc.lat, loc.lon, 1100)],
+        },
+      },
+      {
+        type: "Feature" as const,
+        properties: { role: "inner", color: colorHex },
+        geometry: {
+          type: "Polygon" as const,
+          coordinates: [createCircleRing(loc.lat, loc.lon, 520)],
+        },
+      },
+    ],
+  };
+}
+
 let pmtilesRegistered = false;
 
 interface NetworkMapProps {
   areas: AreaSummary[];
   selectedAreaId: string | null;
   focusCenter: { lat: number; lon: number; zoom?: number } | null;
-  colorMode?: "operator" | "performance";
+  colorMode?: ZoneColorMode;
   activeOperator?: "" | Operator;
   userLocation?: { lat: number; lon: number; accuracyM?: number } | null;
   inspectedLocation?: { lat: number; lon: number; label?: string } | null;
+  inspectedZoneColor?: string | null;
   onSelectArea: (area: AreaSummary) => void;
   onMapClick?: (lat: number, lon: number, featureLabel?: string, featureType?: string) => void;
   onViewportChange?: (lat: number, lon: number) => void;
@@ -360,7 +480,7 @@ function createPinElement(): HTMLDivElement {
 }
 
 function buildZoneColorExpression(
-  colorMode: "operator" | "performance",
+  colorMode: ZoneColorMode,
   activeOperator: "" | Operator
 ) {
   if (colorMode === "performance") {
@@ -417,13 +537,24 @@ function formatOsmPoiCategory(osmClass: string | undefined): string {
     case "school":
     case "kindergarten":
       return "School / Campus";
+    case "library":
+      return "Library / Institute";
     case "hospital":
     case "clinic":
+    case "doctors":
       return "Hospital / Clinic";
+    case "place_of_worship":
+      return "Temple / Worship";
+    case "town_hall":
+    case "courthouse":
+    case "police":
+    case "post_office":
+      return "Government / Civic";
     case "mall":
     case "supermarket":
     case "marketplace":
-      return "Shopping / Market";
+    case "shop":
+      return "Shop / Market";
     case "rail":
     case "bus":
     case "airport":
@@ -431,9 +562,18 @@ function formatOsmPoiCategory(osmClass: string | undefined): string {
     case "park":
       return "Park / Ground";
     default:
-      return "Building / Landmark";
+      return "Institution / Landmark";
   }
 }
+
+const GLOBAL_ZONE_LAYER_IDS = [
+  "netradar-zone-outer",
+  "netradar-zone-mid",
+  "netradar-cells-fill",
+  "netradar-cells-outline",
+  "netradar-area-dots",
+  "netradar-area-labels",
+] as const;
 
 export function NetworkMap({
   areas,
@@ -443,6 +583,7 @@ export function NetworkMap({
   activeOperator = "",
   userLocation = null,
   inspectedLocation = null,
+  inspectedZoneColor = "#0284c7",
   onSelectArea,
   onMapClick,
   onViewportChange,
@@ -542,10 +683,17 @@ export function NetworkMap({
     [activeOperator, areas, selectedAreaId]
   );
 
+  const inspectedZoneGeoJson = useMemo(
+    () => buildInspectedZoneGeoJson(inspectedLocation, inspectedZoneColor || "#0284c7"),
+    [inspectedLocation, inspectedZoneColor]
+  );
+
   const areasGeoJsonRef = useRef(areasGeoJson);
   const pointsGeoJsonRef = useRef(pointsGeoJson);
+  const inspectedZoneGeoJsonRef = useRef(inspectedZoneGeoJson);
   areasGeoJsonRef.current = areasGeoJson;
   pointsGeoJsonRef.current = pointsGeoJson;
+  inspectedZoneGeoJsonRef.current = inspectedZoneGeoJson;
 
   async function resolveBasemapStyle(
     darkMode: boolean,
@@ -584,7 +732,7 @@ export function NetworkMap({
         container: containerRef.current,
         style: initialStyle,
         center: [77.61, 12.9716],
-        zoom: 11.8,
+        zoom: 12.2,
         pitch: 28,
         attributionControl: false,
       });
@@ -608,6 +756,19 @@ export function NetworkMap({
           (map.getSource("netradar-points") as GeoJSONSource).setData(pointsGeoJsonRef.current);
         }
 
+        if (!map.getSource("netradar-inspected-zone")) {
+          map.addSource("netradar-inspected-zone", {
+            type: "geojson",
+            data: inspectedZoneGeoJsonRef.current,
+          });
+        } else {
+          (map.getSource("netradar-inspected-zone") as GeoJSONSource).setData(
+            inspectedZoneGeoJsonRef.current
+          );
+        }
+
+        const isHidden = colorModeRef.current === "off";
+        const vis = isHidden ? "none" : "visible";
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const colorExpr = buildZoneColorExpression(colorModeRef.current, activeOperatorRef.current) as any;
 
@@ -616,6 +777,7 @@ export function NetworkMap({
             id: "netradar-zone-outer",
             type: "circle",
             source: "netradar-points",
+            layout: { visibility: vis },
             paint: {
               "circle-radius": [
                 "interpolate",
@@ -640,6 +802,7 @@ export function NetworkMap({
             id: "netradar-zone-mid",
             type: "circle",
             source: "netradar-points",
+            layout: { visibility: vis },
             paint: {
               "circle-radius": [
                 "interpolate",
@@ -664,9 +827,10 @@ export function NetworkMap({
             id: "netradar-cells-fill",
             type: "fill",
             source: "netradar-cells",
+            layout: { visibility: vis },
             paint: {
               "fill-color": colorExpr,
-              "fill-opacity": ["case", ["==", ["get", "selected"], 1], 0.44, 0.32],
+              "fill-opacity": ["case", ["==", ["get", "selected"], 1], 0.42, 0.3],
             },
           });
         }
@@ -676,6 +840,7 @@ export function NetworkMap({
             id: "netradar-cells-outline",
             type: "line",
             source: "netradar-cells",
+            layout: { visibility: vis },
             paint: {
               "line-color": [
                 "case",
@@ -685,7 +850,48 @@ export function NetworkMap({
                 "#e11d48",
                 "#ffffff",
               ],
-              "line-width": ["case", ["==", ["get", "selected"], 1], 3, 1.6],
+              "line-width": ["case", ["==", ["get", "selected"], 1], 3, 1.5],
+            },
+          });
+        }
+
+        // Clicked-place dedicated Signal Zone highlight (stays visible even in Zones Off mode!)
+        if (!map.getLayer("netradar-inspected-outer")) {
+          map.addLayer({
+            id: "netradar-inspected-outer",
+            type: "fill",
+            source: "netradar-inspected-zone",
+            filter: ["==", ["get", "role"], "outer"],
+            paint: {
+              "fill-color": ["get", "color"],
+              "fill-opacity": 0.16,
+            },
+          });
+        }
+
+        if (!map.getLayer("netradar-inspected-fill")) {
+          map.addLayer({
+            id: "netradar-inspected-fill",
+            type: "fill",
+            source: "netradar-inspected-zone",
+            filter: ["==", ["get", "role"], "inner"],
+            paint: {
+              "fill-color": ["get", "color"],
+              "fill-opacity": 0.32,
+            },
+          });
+        }
+
+        if (!map.getLayer("netradar-inspected-outline")) {
+          map.addLayer({
+            id: "netradar-inspected-outline",
+            type: "line",
+            source: "netradar-inspected-zone",
+            filter: ["==", ["get", "role"], "inner"],
+            paint: {
+              "line-color": ["get", "color"],
+              "line-width": 2.6,
+              "line-dasharray": [2, 1.5],
             },
           });
         }
@@ -695,6 +901,7 @@ export function NetworkMap({
             id: "netradar-area-dots",
             type: "circle",
             source: "netradar-points",
+            layout: { visibility: vis },
             paint: {
               "circle-radius": [
                 "interpolate",
@@ -724,11 +931,13 @@ export function NetworkMap({
             source: "netradar-points",
             minzoom: 5.0,
             layout: {
+              visibility: vis,
               "text-field": ["get", "short_label"],
               "text-font": fontStack,
               "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 11, 11.5],
               "text-offset": [0, 1.35],
               "text-anchor": "top",
+              "text-padding": 3,
             },
             paint: {
               "text-color": isDarkRef.current ? "#f8fafc" : "#0f172a",
@@ -781,7 +990,7 @@ export function NetworkMap({
                 <span>·</span>
                 <span>${activeOperatorRef.current ? "SIM" : "Best"}: <strong>${simLabel}</strong></span>
               </div>
-              <div class="mt-0.5 text-[10px] opacity-70">${Number(props.measurement_count)} sample(s) · Tap to inspect</div>
+              <div class="mt-0.5 text-[10px] opacity-70">${Number(props.measurement_count)} sample(s) · Tap to view all SIM speeds</div>
             </div>`
           )
           .addTo(map);
@@ -822,6 +1031,8 @@ export function NetworkMap({
             "nr-poi-schools-dots",
             "nr-poi-health-labels",
             "nr-poi-health-dots",
+            "nr-poi-civic-labels",
+            "nr-poi-civic-dots",
             "nr-poi-commerce-labels",
             "nr-poi-commerce-dots",
             "poi_r1",
@@ -831,14 +1042,22 @@ export function NetworkMap({
           ].filter((lid) => Boolean(map.getLayer(lid)));
           if (candidateLayers.length > 0) {
             const hits = map.queryRenderedFeatures(ev.point, { layers: candidateLayers });
-            const hit = hits.find((h) => h.properties && (h.properties["name:latin"] || h.properties.name));
+            const hit = hits.find(
+              (h) =>
+                h.properties &&
+                (h.properties["name:en"] || h.properties["name:latin"] || h.properties.name)
+            );
             if (hit?.properties) {
-              featureLabel = String(hit.properties["name:latin"] || hit.properties.name);
-              featureType = formatOsmPoiCategory(String(hit.properties.class || ""));
+              featureLabel = String(
+                hit.properties["name:en"] || hit.properties["name:latin"] || hit.properties.name
+              );
+              featureType = formatOsmPoiCategory(
+                String(hit.properties.subclass || hit.properties.class || "")
+              );
             }
           }
         } catch {
-          // Ignore feature query failure on raster styles
+          // Ignore query failure on raster styles
         }
 
         if (onMapClickRef.current) {
@@ -875,7 +1094,7 @@ export function NetworkMap({
     };
   }, []);
 
-  // Switch map style on Light/Dark or Street/OSM/Satellite changes
+  // Switch basemap style cleanly
   useEffect(() => {
     const map = mapRef.current;
     const styleKey = `${isDark ? "dark" : "light"}:${mapMode}`;
@@ -888,49 +1107,58 @@ export function NetworkMap({
     });
   }, [isDark, mapMode]);
 
-  // Update GeoJSON sources when areas or active SIM changes
+  // Update GeoJSON sources when data or inspected spot changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
-    const cellSource = map.getSource("netradar-cells") as GeoJSONSource | undefined;
-    const pointSource = map.getSource("netradar-points") as GeoJSONSource | undefined;
-    cellSource?.setData(areasGeoJson);
-    pointSource?.setData(pointsGeoJson);
-  }, [areasGeoJson, pointsGeoJson]);
+    (map.getSource("netradar-cells") as GeoJSONSource | undefined)?.setData(areasGeoJson);
+    (map.getSource("netradar-points") as GeoJSONSource | undefined)?.setData(pointsGeoJson);
+    (map.getSource("netradar-inspected-zone") as GeoJSONSource | undefined)?.setData(
+      inspectedZoneGeoJson
+    );
+  }, [areasGeoJson, pointsGeoJson, inspectedZoneGeoJson]);
 
-  // Repaint zone colors whenever Color Mode, Selected SIM, or Dark/Map Mode changes
+  // Update zone visibility & colors dynamically when Zone Mode, SIM, or Theme changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
+    const isHidden = colorMode === "off";
+    const vis = isHidden ? "none" : "visible";
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const expr = buildZoneColorExpression(colorMode, activeOperator) as any;
     const zoneOpacityOuter = isDark || mapMode !== "street" ? 0.34 : 0.25;
     const zoneOpacityMid = isDark || mapMode !== "street" ? 0.44 : 0.34;
     try {
-      if (map.getLayer("netradar-zone-outer")) {
-        map.setPaintProperty("netradar-zone-outer", "circle-color", expr);
-        map.setPaintProperty("netradar-zone-outer", "circle-opacity", zoneOpacityOuter);
+      for (const lid of GLOBAL_ZONE_LAYER_IDS) {
+        if (map.getLayer(lid)) {
+          map.setLayoutProperty(lid, "visibility", vis);
+        }
       }
-      if (map.getLayer("netradar-zone-mid")) {
-        map.setPaintProperty("netradar-zone-mid", "circle-color", expr);
-        map.setPaintProperty("netradar-zone-mid", "circle-opacity", zoneOpacityMid);
-      }
-      if (map.getLayer("netradar-cells-fill")) {
-        map.setPaintProperty("netradar-cells-fill", "fill-color", expr);
-      }
-      if (map.getLayer("netradar-area-dots")) {
-        map.setPaintProperty("netradar-area-dots", "circle-color", expr);
+      if (!isHidden) {
+        if (map.getLayer("netradar-zone-outer")) {
+          map.setPaintProperty("netradar-zone-outer", "circle-color", expr);
+          map.setPaintProperty("netradar-zone-outer", "circle-opacity", zoneOpacityOuter);
+        }
+        if (map.getLayer("netradar-zone-mid")) {
+          map.setPaintProperty("netradar-zone-mid", "circle-color", expr);
+          map.setPaintProperty("netradar-zone-mid", "circle-opacity", zoneOpacityMid);
+        }
+        if (map.getLayer("netradar-cells-fill")) {
+          map.setPaintProperty("netradar-cells-fill", "fill-color", expr);
+        }
+        if (map.getLayer("netradar-area-dots")) {
+          map.setPaintProperty("netradar-area-dots", "circle-color", expr);
+        }
       }
     } catch {
-      // Style transition in flight; styledata re-applies cleanly
+      // Ignore while style transition runs
     }
   }, [activeOperator, colorMode, isDark, mapMode]);
 
-  // Smooth flyTo when selecting cities, villages, campuses, or hubs
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focusCenter) return;
-    const targetZoom = focusCenter.zoom ?? 13.5;
+    const targetZoom = focusCenter.zoom ?? 14.0;
     map.flyTo({
       center: [focusCenter.lon, focusCenter.lat],
       zoom: targetZoom,
@@ -983,7 +1211,7 @@ export function NetworkMap({
         aria-label="Global Network Signal Atlas"
       />
 
-      {/* Top-Left 3-Mode View Switcher */}
+      {/* Top-Left 3-Mode Layer Switcher */}
       <div className="pointer-events-auto absolute top-3 left-3 flex flex-wrap items-center gap-2 pr-14">
         <div className="inline-flex rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/90 p-1 text-[10px] sm:text-[11px] font-bold shadow-md backdrop-blur">
           <button
@@ -1029,105 +1257,123 @@ export function NetworkMap({
             ? mapMode === "satellite"
               ? "Satellite + Hybrid Labels"
               : mapMode === "osm"
-                ? "Full OSM · Every shop, school, college & road"
-                : "3D Buildings, Schools, Colleges, Hospitals & Villages"
+                ? "Complete OSM · Every school, college, shop, institution & village"
+                : "3D Buildings, Schools, Colleges, Temples, Hospitals & Villages"
             : "Offline Global Grid"}
         </span>
       </div>
 
-      {/* Dynamic SIM-Aware Floating Legend */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 max-w-[320px] rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/92 p-3 text-[11px] text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
-        <div className="font-extrabold text-slate-900 dark:text-white mb-1.5 flex items-center justify-between gap-2">
-          <span>
-            {colorMode === "performance"
-              ? "Speed Grade Zones"
-              : activeRamp
-                ? `${activeRamp.name} Network Color Zones`
-                : "All SIMs — Dominant Carrier"}
-          </span>
-          <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">Live Zones</span>
-        </div>
-
-        {colorMode === "performance" ? (
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
-              <span>Strong (&ge;25 Mbps)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" />
-              <span>Moderate (4G)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" />
-              <span>Weak Signal</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-slate-500" />
-              <span>Low samples</span>
-            </div>
-          </div>
-        ) : activeRamp ? (
+      {/* Dynamic Floating Legend */}
+      <div className="pointer-events-auto absolute bottom-3 left-3 max-w-[335px] rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/92 p-3 text-[11px] text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
+        {colorMode === "off" ? (
           <div className="space-y-1">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeRamp.strong }} />
-              <span>Strong {activeRamp.name} (5G / Fast)</span>
+            <div className="font-extrabold text-slate-900 dark:text-white">
+              Clean Map View (Area Signal Zones Hidden)
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeRamp.moderate }} />
-              <span>Good {activeRamp.name} (4G Everyday)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span
-                className="h-2.5 w-2.5 rounded-full border border-rose-500"
-                style={{ backgroundColor: activeRamp.weak }}
-              />
-              <span>Weak {activeRamp.name} (Low bars / Slow)</span>
-            </div>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Click any institution, building, or village to highlight its personal Signal Zone.
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
-              <span>Jio Best</span>
+          <>
+            <div className="font-extrabold text-slate-900 dark:text-white mb-1.5 flex items-center justify-between gap-2">
+              <span>
+                {colorMode === "performance"
+                  ? "Speed Grade Zones"
+                  : activeRamp
+                    ? `${activeRamp.name} Network Color Zones`
+                    : "All SIMs — Dominant Carrier"}
+              </span>
+              <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                Live Zones
+              </span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-600" />
-              <span>Airtel Best</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-violet-600" />
-              <span>Vi Best</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
-              <span>BSNL Best</span>
-            </div>
-            <div className="flex items-center gap-1.5 col-span-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
-              <span>Global Carrier Zone</span>
-            </div>
-          </div>
-        )}
 
-        <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
-          {mapMode === "street" && !isDark && (
-            <>
+            {colorMode === "performance" ? (
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+                  <span>Strong (&ge;25 Mbps)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" />
+                  <span>Moderate (4G)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" />
+                  <span>Weak Signal</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-slate-500" />
+                  <span>Low samples</span>
+                </div>
+              </div>
+            ) : activeRamp ? (
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeRamp.strong }} />
+                  <span>Strong {activeRamp.name} (5G / Fast)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeRamp.moderate }} />
+                  <span>Good {activeRamp.name} (4G Everyday)</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full border border-rose-500"
+                    style={{ backgroundColor: activeRamp.weak }}
+                  />
+                  <span>Weak {activeRamp.name} (Low bars / Slow)</span>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
+                  <span>Jio Best</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-600" />
+                  <span>Airtel Best</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-violet-600" />
+                  <span>Vi Best</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
+                  <span>BSNL Best</span>
+                </div>
+                <div className="flex items-center gap-1.5 col-span-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
+                  <span>Global Carrier Zone</span>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
+              {mapMode === "street" && !isDark && (
+                <>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-amber-600" /> Schools/Colleges
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-indigo-600" /> Civic/Temples
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-rose-600" /> Hospitals
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-emerald-600" /> Shops/Parks
+                  </span>
+                </>
+              )}
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-amber-600" /> Schools/Colleges
+                <span className="h-2 w-2 rounded-full bg-[#ea4335]" /> Selected Zone
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-rose-600" /> Hospitals
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-emerald-600" /> Shops/Malls
-              </span>
-            </>
-          )}
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#ea4335]" /> Selected Spot
-          </span>
-        </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
