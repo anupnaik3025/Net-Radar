@@ -1,7 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router";
+import { App as CapApp } from "@capacitor/app";
+import { StatusBar, Style } from "@capacitor/status-bar";
 import { useNetRadar } from "../hooks/useNetRadar";
 import { useTheme } from "../hooks/useTheme";
+import {
+  getAndroidBackendApiUrl,
+  isAndroidNativeApp,
+  setAndroidBackendApiUrl,
+} from "../services/nativeAndroidBridge";
 
 const NAV_ITEMS = [
   { to: "/", label: "Overview", end: true },
@@ -18,6 +25,31 @@ export function Layout() {
   const { isOnline, pendingCount, isSyncing, syncNow, preferences } = useNetRadar();
   const { isDark, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [androidServerOpen, setAndroidServerOpen] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState(() =>
+    isAndroidNativeApp() ? getAndroidBackendApiUrl() : ""
+  );
+  const nativeAndroid = isAndroidNativeApp();
+
+  useEffect(() => {
+    if (!nativeAndroid) return;
+    StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: isDark ? "#0f172a" : "#ffffff" }).catch(() => {});
+  }, [isDark, nativeAndroid]);
+
+  useEffect(() => {
+    if (!nativeAndroid) return;
+    const listenerPromise = CapApp.addListener("backButton", ({ canGoBack }) => {
+      if (canGoBack) {
+        window.history.back();
+      } else {
+        void CapApp.exitApp();
+      }
+    });
+    return () => {
+      void listenerPromise.then((handle) => handle.remove());
+    };
+  }, [nativeAndroid]);
 
   return (
     <div className="min-h-screen w-full overflow-x-clip flex flex-col bg-[#F4F7FB] text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-150">
@@ -119,6 +151,16 @@ export function Layout() {
               </span>
             )}
 
+            {nativeAndroid && (
+              <button
+                type="button"
+                onClick={() => setAndroidServerOpen((v) => !v)}
+                className="rounded-full border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/70 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer"
+              >
+                API
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -129,6 +171,35 @@ export function Layout() {
             </button>
           </div>
         </div>
+
+        {nativeAndroid && androidServerOpen && (
+          <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-4 py-3">
+            <div className="mx-auto flex max-w-7xl flex-col sm:flex-row sm:items-center gap-2 text-xs">
+              <span className="font-bold text-slate-700 dark:text-slate-200 shrink-0">
+                Android Backend URL:
+              </span>
+              <input
+                type="url"
+                value={serverUrlInput}
+                onChange={(e) => setServerUrlInput(e.target.value)}
+                placeholder="http://10.0.2.2:8000/api/v1 or http://192.168.1.x:8000/api/v1"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const saved = setAndroidBackendApiUrl(serverUrlInput);
+                  setServerUrlInput(saved);
+                  setAndroidServerOpen(false);
+                  window.location.reload();
+                }}
+                className="rounded-lg bg-sky-600 px-3 py-1.5 font-bold text-white cursor-pointer"
+              >
+                Save &amp; Connect
+              </button>
+            </div>
+          </div>
+        )}
 
         {mobileMenuOpen && (
           <nav className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 grid grid-cols-2 gap-1.5 shadow-md">

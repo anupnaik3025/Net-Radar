@@ -1,10 +1,15 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { LocationSearchInput } from "../components/LocationSearchInput";
-import { OPERATOR_THEME, OperatorBadge } from "../components/StatusBadge";
+import { OPERATOR_THEME, OperatorBadge, SignalBars } from "../components/StatusBadge";
 import { useNetRadar } from "../hooks/useNetRadar";
 import { lookupAreaByCoordinate } from "../services/apiClient";
 import { requestSafeCurrentPosition } from "../services/geolocation";
+import {
+  isAndroidNativeApp,
+  readLiveAndroidCellularTelemetry,
+  type AndroidCellularSnapshot,
+} from "../services/nativeAndroidBridge";
 import { describeLatency, describeSpeedForPeople } from "../services/networkInsights";
 import { runAuthorizedSpeedTest, type SpeedTestProgress } from "../services/speedTestRunner";
 import type { MeasurementCreatePayload, NetworkType, Operator } from "../types/netradar";
@@ -62,7 +67,26 @@ export function SpeedTestPage() {
   const [progress, setProgress] = useState<SpeedTestProgress>(INITIAL_PROGRESS);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [androidTelemetry, setAndroidTelemetry] = useState<AndroidCellularSnapshot | null>(null);
+  const nativeAndroid = isAndroidNativeApp();
   const abortRef = useRef<AbortController | null>(null);
+
+  const refreshAndroidTelemetry = useCallback(async () => {
+    if (!nativeAndroid) return;
+    const snap = await readLiveAndroidCellularTelemetry();
+    if (!snap) return;
+    setAndroidTelemetry(snap);
+    if (snap.mappedOperator) {
+      setOperator(snap.mappedOperator);
+    }
+    if (snap.networkType && snap.networkType !== "UNKNOWN") {
+      setNetworkType(snap.networkType);
+    }
+  }, [nativeAndroid]);
+
+  useEffect(() => {
+    void refreshAndroidTelemetry();
+  }, [refreshAndroidTelemetry]);
 
   const running =
     progress.phase === "ping" || progress.phase === "download" || progress.phase === "upload";
@@ -151,6 +175,11 @@ export function SpeedTestPage() {
     setProgress({ ...INITIAL_PROGRESS, phase: "ping", percent: 5 });
     const outcome = await runAuthorizedSpeedTest((next) => setProgress(next), controller.signal);
 
+    const liveSignalSnap = nativeAndroid ? await readLiveAndroidCellularTelemetry() : null;
+    if (liveSignalSnap) {
+      setAndroidTelemetry(liveSignalSnap);
+    }
+
     const payload: MeasurementCreatePayload = {
       client_measurement_id: generateMeasurementId(),
       operator,
@@ -160,19 +189,21 @@ export function SpeedTestPage() {
       ping_ms: outcome.pingMs,
       jitter_ms: outcome.jitterMs,
       test_duration_ms: outcome.durationMs,
-      signal_value: null,
-      signal_unit: null,
+      signal_value: liveSignalSnap?.signalDbm ?? null,
+      signal_unit: liveSignalSnap?.signalDbm !== null && liveSignalSnap?.signalDbm !== undefined ? "dBm" : null,
       latitude: preferences.consentLocation ? lat : null,
       longitude: preferences.consentLocation ? lon : null,
       location_accuracy_m: preferences.consentLocation ? (spotCoords?.accuracyM ?? 50) : null,
       measured_at: new Date().toISOString(),
       test_server: outcome.serverEndpoint,
       test_status: outcome.status,
-      source_type: "web_app",
+      source_type: nativeAndroid ? "android_app" : "web_app",
       failure_reason: outcome.failureReason,
       consent_granted: preferences.consentLocation,
       device_metadata: {
         userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
+        platform: nativeAndroid ? "android_native" : "web",
+        carrierName: liveSignalSnap?.carrierName || undefined,
         spotName: selectedSpotName || undefined,
       },
     };
@@ -216,6 +247,38 @@ export function SpeedTestPage() {
           View Network Map &rarr;
         </Link>
       </div>
+
+      {nativeAndroid && (
+        <div className="rounded-2xl border border-sky-200 dark:border-sky-800/80 bg-sky-50/80 dark:bg-sky-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+              Android Live SIM &amp; Cellular Sensor
+            </div>
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-2">
+              <span>
+                Carrier: <strong>{androidTelemetry?.carrierName || operator}</strong>
+              </span>
+              <span>·</span>
+              <span>
+                Band: <strong>{androidTelemetry?.networkType || networkType}</strong>
+              </span>
+              {androidTelemetry?.signalDbm !== null && androidTelemetry?.signalDbm !== undefined && (
+                <>
+                  <span>·</span>
+                  <SignalBars signalDbm={androidTelemetry.signalDbm} />
+                </>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshAndroidTelemetry()}
+            className="rounded-xl bg-sky-600 hover:bg-sky-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer self-start sm:self-auto"
+          >
+            Refresh SIM Signal
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Step 1: Easy SIM + Spot Setup */}

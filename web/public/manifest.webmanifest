@@ -1,0 +1,18 @@
+{
+  "name": "NetRadar — Global Signal & Speed Atlas",
+  "short_name": "NetRadar",
+  "description": "Global mobile signal strength, 5G/4G operator color zones, speed benchmarks, and crowd signal reports.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#0284c7",
+  "icons": [
+    {
+      "src": "/icon-512.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

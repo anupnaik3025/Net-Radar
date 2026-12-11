@@ -35,7 +35,9 @@ class Settings(BaseSettings):
     seed_baseline_on_empty_dev: bool = True
 
     secret_key: str = "dev-only-insecure-change-in-production"
-    cors_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_allowed_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,https://localhost,http://localhost,capacitor://localhost"
+    )
 
     # Speed test limits (authorized self-hosted endpoint)
     speedtest_base_url: str = "http://localhost:8000/api/v1/speedtest"

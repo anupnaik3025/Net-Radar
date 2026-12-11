@@ -17,8 +17,17 @@ import type {
   Operator,
 } from "../types/netradar";
 
+import { getAndroidBackendApiUrl, isAndroidNativeApp } from "./nativeAndroidBridge";
+
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "") || "/api/v1";
+
+export function getApiBaseUrl(): string {
+  if (isAndroidNativeApp()) {
+    return getAndroidBackendApiUrl();
+  }
+  return API_BASE_URL;
+}
 
 export class NetRadarApiError extends Error {
   readonly status: number;
@@ -37,7 +46,7 @@ export class NetRadarApiError extends Error {
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
       ...init,
       headers: {
         "Content-Type": "application/json",

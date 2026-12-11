@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "./apiClient";
+import { getApiBaseUrl } from "./apiClient";
 
 export type SpeedTestPhase =
   | "idle"
@@ -50,6 +50,7 @@ export async function runAuthorizedSpeedTest(
   serverEndpoint: string;
   failureReason: string | null;
 }> {
+  const baseUrl = getApiBaseUrl();
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return {
       status: "failed",
@@ -58,7 +59,7 @@ export async function runAuthorizedSpeedTest(
       pingMs: null,
       jitterMs: null,
       durationMs: 0,
-      serverEndpoint: `${API_BASE_URL}/speedtest`,
+      serverEndpoint: `${baseUrl}/speedtest`,
       failureReason: "Internet connectivity is required to run an active speed test.",
     };
   }
@@ -74,7 +75,7 @@ export async function runAuthorizedSpeedTest(
     const rtts: number[] = [];
     for (let i = 0; i < 5; i += 1) {
       const t0 = performance.now();
-      const resp = await fetch(`${API_BASE_URL}/speedtest/ping?seq=${i}&t=${Date.now()}`, {
+      const resp = await fetch(`${baseUrl}/speedtest/ping?seq=${i}&t=${Date.now()}`, {
         cache: "no-store",
         signal,
       });
@@ -99,7 +100,7 @@ export async function runAuthorizedSpeedTest(
     const dlBytesTarget = 2 * 1024 * 1024;
     const dlStart = performance.now();
     const dlResp = await fetch(
-      `${API_BASE_URL}/speedtest/download?size_bytes=${dlBytesTarget}&t=${Date.now()}`,
+      `${baseUrl}/speedtest/download?size_bytes=${dlBytesTarget}&t=${Date.now()}`,
       { cache: "no-store", signal }
     );
     if (!dlResp.ok) throw new Error(`Download probe returned HTTP ${dlResp.status}`);
@@ -152,7 +153,7 @@ export async function runAuthorizedSpeedTest(
     });
 
     const ulStart = performance.now();
-    const ulResp = await fetch(`${API_BASE_URL}/speedtest/upload`, {
+    const ulResp = await fetch(`${baseUrl}/speedtest/upload`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: payload,
@@ -182,7 +183,7 @@ export async function runAuthorizedSpeedTest(
       pingMs,
       jitterMs,
       durationMs: totalMs,
-      serverEndpoint: `${API_BASE_URL}/speedtest`,
+      serverEndpoint: `${baseUrl}/speedtest`,
       failureReason: null,
     };
   } catch (err) {
@@ -210,7 +211,7 @@ export async function runAuthorizedSpeedTest(
       pingMs,
       jitterMs,
       durationMs: totalMs,
-      serverEndpoint: `${API_BASE_URL}/speedtest`,
+      serverEndpoint: `${baseUrl}/speedtest`,
       failureReason: reason,
     };
   }
